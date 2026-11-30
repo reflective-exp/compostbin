@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::SystemTime;
 
+const PREPARE_STORE_VAR: &str = "NEXTEST_BIN_EXE_prepare-store";
 const SIGNED_NAME: &str = "compostbin-signed";
 const SIGNED_SOURCE: &str = "compostbin-signed.source";
 const SIGNING_LOCK: &str = "compostbin-signed.lock";
@@ -71,17 +72,15 @@ fn sign(binary: &Path) {
 }
 
 pub(crate) fn target_dir() -> PathBuf {
-  let exe = std::env::current_exe().expect("the running binary has a path");
-  let dir = exe.parent().expect("the running binary is in a directory");
+  // Nextest sets the variable for tests; without it, this is `prepare-store`.
+  let prepare_store = std::env::var_os(PREPARE_STORE_VAR)
+    .map(PathBuf::from)
+    .unwrap_or_else(|| std::env::current_exe().expect("the running binary has a path"));
 
-  // A test binary is under `target/<profile>/deps`; `prepare-store` is beside
-  // `compostbin`.
-  if dir.ends_with("deps") {
-    dir.parent().expect("deps is under the profile directory")
-  } else {
-    dir
-  }
-  .to_path_buf()
+  prepare_store
+    .parent()
+    .expect("prepare-store is in a directory")
+    .to_path_buf()
 }
 
 fn repository_root() -> PathBuf {
