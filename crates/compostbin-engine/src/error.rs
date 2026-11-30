@@ -44,7 +44,8 @@ impl Error for EngineError {}
 impl From<containerization_framework::Error> for EngineError {
   fn from(error: containerization_framework::Error) -> Self {
     match error {
-      containerization_framework::Error::Failed { action, message, .. } => Self::Failed { action, message },
+      containerization_framework::Error::Swift { action, error } => Self::failed(action, error),
+      containerization_framework::Error::Failed { action, message } => Self::Failed { action, message },
       containerization_framework::Error::Unavailable { action, message } => Self::Unavailable { action, message },
       other => Self::Failed {
         action: other.action().to_string(),
@@ -57,6 +58,7 @@ impl From<containerization_framework::Error> for EngineError {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use containerization_framework::error::SwiftError;
 
   #[test]
   fn says_what_was_attempted_and_what_it_said() {
@@ -79,5 +81,16 @@ mod tests {
 
     assert!(matches!(error, EngineError::Unavailable { .. }));
     assert_eq!(error.to_string(), "cannot boot cb: no kernel");
+  }
+
+  #[test]
+  fn names_the_action_of_a_swift_error_once() {
+    let error = EngineError::from(containerization_framework::Error::Swift {
+      action: "pull alpine".to_string(),
+      error: SwiftError::Other("timed out".to_string()),
+    });
+
+    assert!(matches!(error, EngineError::Failed { .. }));
+    assert_eq!(error.to_string(), "could not pull alpine: timed out");
   }
 }
