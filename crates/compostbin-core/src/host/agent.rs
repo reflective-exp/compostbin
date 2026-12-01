@@ -4,6 +4,7 @@
 use crate::error::{At, PathError};
 use crate::host::pty::Pty;
 use crate::host::request::{Request, Resolved, resolve};
+use crate::host::signals::{self, Registered};
 use crate::host::spool::Spool;
 use crate::host::{
   ERROR_STREAM, INPUT_EOF_SUFFIX, INPUT_SUFFIX, OUTPUT_STREAM, REJECTED_EXIT_CODE, SIGNAL_EXIT_BASE, TTY_SUFFIX,
@@ -12,7 +13,7 @@ use crate::manifest::HostCommand;
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::os::unix::process::ExitStatusExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -65,7 +66,7 @@ fn run_claimed(
     start_on_pipes(&mut command)
   };
 
-  let (mut child, stdin, sources) = match started {
+  let ((mut child, _registered), stdin, sources) = match started {
     Ok(started) => started,
     Err(source) => {
       spool.write_refusal(id, &format!("{}: {source}", argv[0]))?;
@@ -102,7 +103,7 @@ fn run_claimed(
 }
 
 type Started = (
-  Child,
+  (Child, Registered),
   Option<Box<dyn Write + Send>>,
   Vec<(&'static str, Box<dyn Read + Send>)>,
 );
@@ -113,7 +114,19 @@ fn start_on_pipes(command: &mut Command) -> io::Result<Started> {
     .stdout(Stdio::piped())
     .stderr(Stdio::piped());
 
-  let mut child = command.spawn()?;
+  // Without its own session, the command could take the session terminal's foreground or input.
+  // SAFETY: setsid is async-signal-safe.
+  unsafe {
+    command.pre_exec(|| {
+      if libc::setsid() < 0 {
+        return Err(io::Error::last_os_error());
+      }
+
+      Ok(())
+    });
+  }
+
+  let (mut child, registered) = signals::spawn(command)?;
   let stdin = child
     .stdin
     .take()
@@ -127,20 +140,20 @@ fn start_on_pipes(command: &mut Command) -> io::Result<Started> {
     sources.push((ERROR_STREAM, Box::new(errors)));
   }
 
-  Ok((child, stdin, sources))
+  Ok(((child, registered), stdin, sources))
 }
 
 fn start_on_terminal(command: &mut Command) -> io::Result<Started> {
   let terminal = Pty::open()?;
   terminal.attach(command)?;
 
-  let child = command.spawn()?;
+  let started = signals::spawn(command)?;
   // Dropping our slave is what lets master reads end when the command exits.
   let master = terminal.into_master();
   let reader = File::from(master.try_clone()?);
 
   Ok((
-    child,
+    started,
     Some(Box::new(File::from(master))),
     vec![(OUTPUT_STREAM, Box::new(reader))],
   ))
@@ -199,6 +212,8 @@ pub fn serve(
   limit: usize,
   stop: &AtomicBool,
 ) -> Result<(), PathError> {
+  signals::forward().at(project_dir)?;
+
   let in_flight = AtomicUsize::new(0);
 
   std::thread::scope(|scope| {

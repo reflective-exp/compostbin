@@ -83,3 +83,24 @@ argv = ["sh", "-c", "test -t 1 && echo plain: terminal || echo plain: pipes"]
     "a command that did not ask still gets pipes, terminal or not: {shown}"
   );
 }
+
+#[test]
+fn a_piped_host_command_cannot_reach_the_sessions_terminal() {
+  let project = Project::new("cbt-tty-detached");
+  project.manifest(
+    r#"
+[host.commands.reach]
+argv = ["sh", "-c", "if (: </dev/tty) 2>/dev/null; then echo reached; else echo detached; fi"]
+"#,
+  );
+
+  let (shown, status) = project
+    .on_a_terminal(&["exec", "-t", "compostbin-host", "reach"])
+    .finish();
+
+  assert!(status.success(), "{shown}");
+  assert!(
+    shown.contains("detached"),
+    "a command holding the session's terminal could take its input: {shown}"
+  );
+}

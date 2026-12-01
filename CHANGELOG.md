@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Host commands can no longer take the session's terminal or its input.
+  - A host command that prompts on `/dev/tty` now fails instead.
+- Closing the terminal, or interrupting compostbin, also ends running host
+  commands, including those with `tty = true`.
+
 ## v0.29.1
 
 - Update containerization-framework to 0.15.

@@ -5,6 +5,7 @@ mod agent;
 mod ports;
 mod pty;
 mod request;
+mod signals;
 mod spool;
 
 #[cfg(test)]
