@@ -9,7 +9,6 @@ version.workspace = true
 
 [[bin]]
 name = "prepare-store"
-required-features = ["integration"]
 
 [dependencies]
 compostbin-core.workspace = true
@@ -19,7 +18,4 @@ tempfile.workspace = true
 toml.workspace = true
 
 [features]
-# Tests in this crate are integration. Enable `--features integration`
-# to run them.
-integration = []
 strict = []

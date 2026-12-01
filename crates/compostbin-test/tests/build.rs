@@ -1,5 +1,3 @@
-#![cfg(feature = "integration")]
-
 use compostbin_core::image;
 use compostbin_test::{Project, stderr, stdout};
 

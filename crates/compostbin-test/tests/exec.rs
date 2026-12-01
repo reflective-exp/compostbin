@@ -1,5 +1,3 @@
-#![cfg(feature = "integration")]
-
 use compostbin_test::{Project, code, stderr, stdout};
 
 #[test]

@@ -368,10 +368,10 @@ medic shipit            # all of the above, then a release build, then push
 
 `crates/compostbin-test` starts real sessions: each test writes a manifest,
 runs `compostbin exec` against a project of its own, and asserts on what the
-guest saw. They are behind a feature, since they take several minutes of VMs:
+guest saw. They take several minutes of VMs, so have their own nextest profile:
 
 ``` sh
-cargo nextest run --features compostbin-test/integration
+cargo nextest run --profile integration
 ```
 
 First, nextest's setup script copies `~/.cache/compostbin`, if present, into a

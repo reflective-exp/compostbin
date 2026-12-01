@@ -1,5 +1,3 @@
-#![cfg(feature = "integration")]
-
 use compostbin_core::host::CLIPBOARD_COMMAND;
 use compostbin_core::image::CLIPBOARD_TOOLS;
 use compostbin_core::session::CLIPBOARD_DISPLAY;

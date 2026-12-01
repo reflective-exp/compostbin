@@ -1,5 +1,3 @@
-#![cfg(feature = "integration")]
-
 use compostbin_core::error::Refusal;
 use compostbin_core::host::{REJECTED_EXIT_CODE, Spool};
 use compostbin_test::{Project, code, stderr, stdout};

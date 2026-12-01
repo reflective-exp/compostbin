@@ -20,7 +20,7 @@ pub fn signed_binary() -> PathBuf {
 
   assert!(
     unsigned.exists(),
-    "{} has not been built; run the whole suite (`cargo nextest run --features compostbin-test/integration`) so cargo builds it",
+    "{} has not been built; run the whole suite (`cargo nextest run --profile integration`) so cargo builds it",
     unsigned.display()
   );
 

@@ -3,7 +3,13 @@ experimental = ["setup-scripts"]
 # Once per run, before any `compostbin-test` test: the store they all clone,
 # with the base image checked and unpacked. See `compostbin_test::prepare`.
 [scripts.setup.prepare-store]
-command = "cargo run --quiet --package compostbin-test --features integration --bin prepare-store"
+command = "cargo run --quiet --package compostbin-test --bin prepare-store"
+
+[profile.default]
+default-filter = 'not package(compostbin-test)'
+
+[profile.integration]
+default-filter = 'package(compostbin-test)'
 
 [[profile.default.scripts]]
 filter = 'package(compostbin-test)'

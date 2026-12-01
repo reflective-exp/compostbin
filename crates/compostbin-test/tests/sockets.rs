@@ -1,5 +1,3 @@
-#![cfg(feature = "integration")]
-
 use compostbin_test::{Project, stderr, stdout};
 use std::io::{BufRead, BufReader, Write};
 use std::net::Shutdown;

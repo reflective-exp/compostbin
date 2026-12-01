@@ -1,5 +1,3 @@
-#![cfg(feature = "integration")]
-
 use compostbin_core::manifest::{MANIFEST_RELATIVE_PATH, Manifest};
 use compostbin_core::session::briefing::{
   BRIEFING_FILE, MANAGED_SETTINGS_FILE, MANAGED_SETTINGS_TARGET, briefing, managed_settings,

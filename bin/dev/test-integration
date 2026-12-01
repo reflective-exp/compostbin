@@ -2,5 +2,4 @@
 
 cargo nextest run \
   --color always \
-  --features integration \
-  -E 'package(compostbin-test)'
+  --profile integration

@@ -1,5 +1,3 @@
-#![cfg(feature = "integration")]
-
 use compostbin_test::{Project, code, poll_until, stderr, stdout, unused_port};
 use std::time::Duration;
 

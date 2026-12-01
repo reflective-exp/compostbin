@@ -1,5 +1,3 @@
-#![cfg(feature = "integration")]
-
 use compostbin_core::manifest::USER_CONFIG_PATH;
 use compostbin_core::session::CLAUDE_HOME_TARGET;
 use compostbin_core::session::settings::HOST_CLAUDE_SETTINGS;

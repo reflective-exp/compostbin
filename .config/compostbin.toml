@@ -8,10 +8,10 @@ clipboard = true
 argv = ["cargo", "audit"]
 
 [host.commands.check]
-argv = ["cargo", "check", "--workspace", "--all-targets", "--features", "integration"]
+argv = ["cargo", "check", "--workspace", "--all-targets"]
 
 [host.commands.clippy]
-argv = ["cargo", "clippy", "--workspace", "--all-targets", "--features", "integration", "--", "-D", "warnings"]
+argv = ["cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"]
 
 [host.commands.fmt]
 argv = ["cargo", "fmt", "--all"]
@@ -29,7 +29,7 @@ deny = ["--config", "--manifest-path", "-Z", "-p"]
 tty = true
 
 [host.commands.test-integration]
-argv = ["cargo", "nextest", "run", "--features", "integration", "-E", "package(compostbin-test)"]
+argv = ["cargo", "nextest", "run", "--profile", "integration"]
 tty = true
 
 [image]

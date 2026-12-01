@@ -1,5 +1,3 @@
-#![cfg(feature = "integration")]
-
 use compostbin_test::{Project, stderr, stdout};
 
 /// The guest can report more processors than declared, so CPU counts are lower

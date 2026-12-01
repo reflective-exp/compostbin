@@ -1,4 +1,3 @@
-#![cfg(feature = "integration")]
 //! Measures whether the host sees a guest's appends to a mounted file as they
 //! happen, which `pump_stdin` relies on; host-to-guest appends stay stale.
 

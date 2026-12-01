@@ -1,5 +1,3 @@
-#![cfg(feature = "integration")]
-
 use compostbin_core::session::CLAUDE_HOME_TARGET;
 use compostbin_test::{Project, stderr};
 

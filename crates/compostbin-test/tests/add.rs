@@ -1,5 +1,3 @@
-#![cfg(feature = "integration")]
-
 use compostbin_core::manifest::MANIFEST_RELATIVE_PATH;
 use compostbin_test::{Project, stderr, stdout};
 
