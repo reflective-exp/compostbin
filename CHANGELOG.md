@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.29.1
+
 - Update containerization-framework to 0.15.
   - Errors thrown by Swift are a new `Error` variant.
   - Async APIs now must be driven explicitly, though we use the blocking
