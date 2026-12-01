@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.30.0
+
 - Host commands can no longer take the session's terminal or its input.
   - A host command that prompts on `/dev/tty` now fails instead.
 - Closing the terminal, or interrupting compostbin, also ends running host
