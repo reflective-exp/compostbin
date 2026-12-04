@@ -326,7 +326,7 @@ The binding holds nothing of compostbin's: it mirrors Containerization's types,
 so everything Containerization leaves to the caller — where a guest sits on the
 NAT network, which kernel and init image boot, how an image is built, what a
 builder is called, what invalidates a cached step — is decided in
-`compostbin-engine::containerization`.
+`compostbin-containerization`.
 
 Two non-obvious requirements:
 
@@ -349,7 +349,7 @@ Two non-obvious requirements:
   `compostbin build` provisions whatever is missing, so nothing in it must be
   kept and `clean` never touches it.
 
-The `vminit` version pinned in `crates/compostbin-engine/src/containerization/store.rs`
+The `vminit` version pinned in `crates/compostbin-containerization/src/store.rs`
 and the Containerization release `containerization-framework` pins in its
 `swift/Package.swift` are two ends of one protocol (guest agent and library)
 and must move together.

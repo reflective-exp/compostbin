@@ -5,7 +5,7 @@ use super::files::{partial, settle};
 use super::note;
 use super::progress::Meter;
 use super::store::{Store, initfs_version, is_older};
-use crate::error::EngineError;
+use compostbin_engine::error::EngineError;
 use containerization_framework::containerization::container::Mount;
 use containerization_framework::containerization::image::Image;
 use containerization_framework::containerization::image::image_store::GetInitImageOptions;

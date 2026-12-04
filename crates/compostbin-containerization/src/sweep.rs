@@ -2,7 +2,7 @@ use super::snapshots::Snapshots;
 use super::store::Store;
 use super::unpacked::Unpacked;
 use super::{control, control_socket, oci};
-use crate::error::EngineError;
+use compostbin_engine::error::EngineError;
 use containerization_framework::containerization::image::{Image, ImageStore};
 use containerization_framework::task::BlockOn;
 use std::fs::{File, TryLockError};

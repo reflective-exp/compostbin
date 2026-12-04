@@ -1,6 +1,6 @@
+use compostbin_containerization::{FrameworkBuilder, FrameworkMachine, Store, StoreError, describe, sweep};
 use compostbin_core::image;
 use compostbin_core::session::Session;
-use compostbin_engine::containerization::{FrameworkBuilder, FrameworkMachine, Store, StoreError, describe, sweep};
 use std::error::Error;
 use std::fmt;
 

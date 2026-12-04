@@ -1,3 +1,5 @@
+#![cfg_attr(feature = "strict", deny(warnings))]
+
 mod build;
 mod cache;
 mod control;
@@ -14,11 +16,11 @@ mod sweep;
 mod terminal;
 mod unpacked;
 
-use crate::builder::Builder;
-use crate::error::EngineError;
-use crate::images::Images;
-use crate::machine::{Listener, Machine};
-use crate::model::{BuildPlan, ExecSpec, Resources, RunSpec};
+use compostbin_engine::builder::Builder;
+use compostbin_engine::error::EngineError;
+use compostbin_engine::images::Images;
+use compostbin_engine::machine::{Listener, Machine};
+use compostbin_engine::model::{BuildPlan, ExecSpec, Resources, RunSpec};
 use containerization_framework::containerization::container::container_manager::CreateWithRootfsOptions;
 use containerization_framework::containerization::container::{ContainerManager, LinuxContainer};
 use containerization_framework::containerization::image::{Image, ImageStore};
@@ -417,7 +419,7 @@ impl Machine for FrameworkMachine {
       .with_virtual_machine_instance(|instance| instance.listen(port))
       .block_on()?;
 
-    Ok(Box::new(listener))
+    Ok(Box::new(Vsock(listener)))
   }
 
   fn is_running(&self, name: &str) -> bool {
@@ -434,13 +436,16 @@ impl Machine for FrameworkMachine {
   }
 }
 
-impl Listener for VsockListener {
+/// Local so it can implement `Listener`.
+struct Vsock(VsockListener);
+
+impl Listener for Vsock {
   fn accept(&self) -> Option<OwnedFd> {
-    self.blocking_iter().next()
+    self.0.blocking_iter().next()
   }
 
   fn finish(&self) {
-    let _ = VsockListener::finish(self);
+    let _ = self.0.finish();
   }
 }
 

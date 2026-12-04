@@ -1,5 +1,5 @@
 use super::files::{self, clone, partial, settle};
-use crate::error::EngineError;
+use compostbin_engine::error::EngineError;
 use containerization_framework::containerization::container::Mount;
 use containerization_framework::containerization::image::{EXT4Unpacker, Image};
 use containerization_framework::containerization_oci::image::Platform;

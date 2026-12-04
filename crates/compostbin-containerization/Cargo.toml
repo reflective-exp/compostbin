@@ -1,0 +1,21 @@
+[package]
+edition.workspace = true
+license.workspace = true
+name = "compostbin-containerization"
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[dependencies]
+compostbin-engine.workspace = true
+containerization-framework.workspace = true
+getrandom.workspace = true
+libc.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[features]
+strict = []

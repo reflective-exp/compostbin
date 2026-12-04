@@ -1,8 +1,8 @@
 //! Keys exclude step names, the base's digest (the builder salts it in), and
 //! settings that never reach the rootfs.
 
-use crate::error::EngineError;
-use crate::model::{BuildMount, BuildPlan};
+use compostbin_engine::error::EngineError;
+use compostbin_engine::model::{BuildMount, BuildPlan};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::{self, Write};
@@ -213,7 +213,7 @@ impl Write for Hashing<'_> {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::model::{BuildStep, Resources};
+  use compostbin_engine::model::{BuildStep, Resources};
 
   fn plan() -> BuildPlan {
     let mut plan = BuildPlan::new(

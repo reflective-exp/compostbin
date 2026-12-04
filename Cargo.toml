@@ -1,5 +1,6 @@
 [workspace]
 members = [
+  "crates/compostbin-containerization",
   "crates/compostbin-engine",
   "crates/compostbin-cli",
   "crates/compostbin-core",
@@ -17,6 +18,7 @@ version = "0.30.0"
 [workspace.dependencies]
 compostbin-engine = { path = "crates/compostbin-engine" }
 clap = { version = "4", features = ["derive"] }
+compostbin-containerization = { path = "crates/compostbin-containerization" }
 compostbin-core = { path = "crates/compostbin-core" }
 containerization-framework = "0.15"
 getrandom = "0.4"

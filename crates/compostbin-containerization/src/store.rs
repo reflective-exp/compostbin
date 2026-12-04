@@ -1,6 +1,6 @@
 //! Follows Containerization's `ImageStore` layout, which `ContainerManager` opens as-is.
 
-use crate::error::EngineError;
+use compostbin_engine::error::EngineError;
 use containerization_framework::containerization::image::ImageStore;
 use containerization_framework::containerization_oci::content::LocalContentStore;
 use containerization_framework::versions::{INIT_IMAGE, KERNEL_ARCHIVE_URL};
@@ -167,7 +167,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::images::Images;
+  use compostbin_engine::images::Images;
 
   #[test]
   fn names_the_kernel_and_init_image_for_the_versions_it_pins() {

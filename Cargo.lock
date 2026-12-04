@@ -124,8 +124,21 @@ name = "compostbin-cli"
 version = "0.30.0"
 dependencies = [
  "clap",
+ "compostbin-containerization",
  "compostbin-core",
+ "tempfile",
+]
+
+[[package]]
+name = "compostbin-containerization"
+version = "0.30.0"
+dependencies = [
  "compostbin-engine",
+ "containerization-framework",
+ "getrandom",
+ "libc",
+ "serde_json",
+ "sha2",
  "tempfile",
 ]
 
@@ -148,19 +161,14 @@ name = "compostbin-engine"
 version = "0.30.0"
 dependencies = [
  "containerization-framework",
- "getrandom",
- "libc",
- "serde_json",
- "sha2",
- "tempfile",
 ]
 
 [[package]]
 name = "compostbin-test"
 version = "0.30.0"
 dependencies = [
+ "compostbin-containerization",
  "compostbin-core",
- "compostbin-engine",
  "libc",
  "tempfile",
  "toml",

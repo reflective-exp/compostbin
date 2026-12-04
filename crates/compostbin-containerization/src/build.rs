@@ -8,8 +8,8 @@ use super::snapshots::{Salted, Snapshots, short};
 use super::store::Store;
 use super::unpacked::ext4_root;
 use super::{nat, note, spec, sweep};
-use crate::error::EngineError;
-use crate::model::BuildPlan;
+use compostbin_engine::error::EngineError;
+use compostbin_engine::model::BuildPlan;
 use containerization_framework::containerization::container::container_manager::CreateWithRootfsOptions;
 use containerization_framework::containerization::container::{ContainerManager, LinuxContainer, linux_container};
 use containerization_framework::containerization::image::image_store::PullOptions;
@@ -376,7 +376,7 @@ fn reclaim(store: &Store, images: &ImageStore) {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::model::Resources;
+  use compostbin_engine::model::Resources;
   use std::collections::BTreeMap;
   use std::path::PathBuf;
 

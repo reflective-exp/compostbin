@@ -1,5 +1,5 @@
 use super::lock;
-use crate::error::EngineError;
+use compostbin_engine::error::EngineError;
 use containerization_framework::containerization::image::Image;
 use containerization_framework::containerization_oci::content::{ContentWriter, LocalContentStore};
 use containerization_framework::containerization_oci::image::{Descriptor, MediaTypes, Platform};

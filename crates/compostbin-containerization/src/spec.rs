@@ -1,5 +1,5 @@
 use super::nat;
-use crate::model::{EnvVar, Resources, RunSpec};
+use compostbin_engine::model::{EnvVar, Resources, RunSpec};
 use containerization_framework::containerization::container::{Mount, linux_container};
 use containerization_framework::containerization::vm::VMResources;
 use std::path::Path;
@@ -81,7 +81,7 @@ pub fn builder_name() -> Result<String, getrandom::Error> {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::model::Mount as SessionMount;
+  use compostbin_engine::model::Mount as SessionMount;
   use containerization_framework::containerization::container::LinuxContainer;
   use std::path::PathBuf;
 
