@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Update containerization-framework to 0.17.
+- Boot the Containerization 0.59.0 init image.
+
 ## v0.30.0
 
 - Host commands can no longer take the session's terminal or its input.

@@ -182,9 +182,9 @@ checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
 
 [[package]]
 name = "containerization-framework"
-version = "0.15.1"
+version = "0.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f9590e3a128f5556db366bef995007ae2b94c91362c052cd0673e99bb95a389a"
+checksum = "18be6499f5f41c7870d88588863a04d13e6504b65db86eb9cf72d947a9f2e592"
 dependencies = [
  "futures-core",
  "swift-bridge",
