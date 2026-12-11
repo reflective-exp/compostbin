@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.31.1
+
 - Raise the guest's inotify limits to 8192 instances, 1048576 watches and
   65536 queued events, and `vm.max_map_count` to 1048576.
 
