@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- Update containerization-framework to 0.17.
-- Boot the Containerization 0.59.0 init image.
+- Update containerization-framework to 0.18.
+- Boot the Containerization 0.60.0 init image.
 
 ## v0.30.0
 

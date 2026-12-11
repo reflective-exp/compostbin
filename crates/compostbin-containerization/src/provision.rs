@@ -7,6 +7,7 @@ use super::progress::Meter;
 use super::store::{Store, initfs_version, is_older};
 use compostbin_engine::error::EngineError;
 use containerization_framework::containerization::container::Mount;
+use containerization_framework::containerization::container::mount::MountOptions;
 use containerization_framework::containerization::image::Image;
 use containerization_framework::containerization::image::image_store::GetInitImageOptions;
 use containerization_framework::containerization::vm::SystemPlatform;
@@ -68,7 +69,15 @@ fn retired_init_images(references: &[String]) -> impl Iterator<Item = &str> {
 }
 
 pub fn initfs_mount(store: &Store) -> Mount {
-  Mount::block("ext4", store.initfs().display().to_string(), "/", &["ro"], &[])
+  Mount::block(
+    "ext4",
+    store.initfs().display().to_string(),
+    "/",
+    MountOptions {
+      options: &["ro"],
+      ..Default::default()
+    },
+  )
 }
 
 fn kernel(store: &Store) -> Result<(), EngineError> {

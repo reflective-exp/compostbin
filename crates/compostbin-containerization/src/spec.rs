@@ -1,5 +1,6 @@
 use super::nat;
 use compostbin_engine::model::{EnvVar, Resources, RunSpec};
+use containerization_framework::containerization::container::mount::MountOptions;
 use containerization_framework::containerization::container::{Mount, linux_container};
 use containerization_framework::containerization::vm::VMResources;
 use std::path::Path;
@@ -23,7 +24,14 @@ pub fn working_directory(workdir: Option<&Path>) -> String {
 pub fn share(source: &Path, destination: impl Into<String>, readonly: bool) -> Mount {
   let options: &[&str] = if readonly { &["ro"] } else { &[] };
 
-  Mount::share(source.display().to_string(), destination, options, &[])
+  Mount::share(
+    source.display().to_string(),
+    destination,
+    MountOptions {
+      options,
+      ..Default::default()
+    },
+  )
 }
 
 /// Adds a core and the guest kernel's memory so the container gets its full allocation.
@@ -178,13 +186,20 @@ mod tests {
   #[test]
   fn adds_declared_mounts_after_the_standard_ones() {
     let configuration = configured(&run_spec());
-    let standard = LinuxContainer::default_mounts();
+    let standard = LinuxContainer::default_mounts().unwrap();
     let (defaults, declared) = configuration.mounts.split_at(standard.len());
 
     assert_eq!(defaults, standard);
     assert_eq!(
       declared,
-      [Mount::share("/Users/user/workspace", "/workspace", &["ro"], &[])]
+      [Mount::share(
+        "/Users/user/workspace",
+        "/workspace",
+        MountOptions {
+          options: &["ro"],
+          ..Default::default()
+        }
+      )]
     );
   }
 

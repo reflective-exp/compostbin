@@ -1,6 +1,7 @@
 use super::files::{self, clone, partial, settle};
 use compostbin_engine::error::EngineError;
 use containerization_framework::containerization::container::Mount;
+use containerization_framework::containerization::container::mount::MountOptions;
 use containerization_framework::containerization::image::{EXT4Unpacker, Image};
 use containerization_framework::containerization_oci::image::Platform;
 use containerization_framework::task::BlockOn;
@@ -11,7 +12,7 @@ use std::time::{Duration, SystemTime};
 const ABANDONED_AFTER: Duration = Duration::from_secs(60 * 60);
 
 pub fn ext4_root(rootfs: &Path) -> Mount {
-  Mount::block("ext4", rootfs.display().to_string(), "/", &[], &[])
+  Mount::block("ext4", rootfs.display().to_string(), "/", MountOptions::default())
 }
 
 pub struct Unpacked {
