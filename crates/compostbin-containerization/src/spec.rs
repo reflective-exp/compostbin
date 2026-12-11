@@ -42,6 +42,15 @@ pub fn vm(resources: Resources) -> VMResources {
   }
 }
 
+fn sysctl() -> [(String, String); 4] {
+  [
+    ("fs.inotify.max_user_instances".to_string(), "8192".to_string()),
+    ("fs.inotify.max_user_watches".to_string(), "1048576".to_string()),
+    ("fs.inotify.max_queued_events".to_string(), "65536".to_string()),
+    ("vm.max_map_count".to_string(), "1048576".to_string()),
+  ]
+}
+
 pub fn configure(
   spec: &RunSpec,
 ) -> impl FnOnce(&mut linux_container::Configuration) -> Result<(), containerization_framework::Error> + Send + 'static
@@ -73,6 +82,7 @@ pub fn configure(
     }
     configuration.interfaces = vec![nat::interface(&name)?];
     configuration.dns = Some(nat::dns());
+    configuration.sysctl.extend(sysctl());
     configuration.mounts.extend(mounts);
     Ok(())
   }
@@ -173,6 +183,16 @@ mod tests {
     assert_eq!(configuration.interfaces, [nat::interface("session-one").unwrap()]);
     assert_eq!(configuration.dns, Some(nat::dns()));
     assert_eq!(configuration.process.working_directory, "/workspace");
+  }
+
+  #[test]
+  fn raises_the_inotify_and_map_limits() {
+    let sysctl = configured(&run_spec()).sysctl;
+
+    assert_eq!(sysctl["fs.inotify.max_user_instances"], "8192");
+    assert_eq!(sysctl["fs.inotify.max_user_watches"], "1048576");
+    assert_eq!(sysctl["fs.inotify.max_queued_events"], "65536");
+    assert_eq!(sysctl["vm.max_map_count"], "1048576");
   }
 
   #[test]

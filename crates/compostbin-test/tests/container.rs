@@ -76,6 +76,19 @@ fn machine(project: &Project) -> (usize, u64, u64) {
 }
 
 #[test]
+fn inotify_and_map_limits_are_raised() {
+  let project = Project::new("cbt-sysctl");
+
+  assert_eq!(
+    project.guest_output(
+      "cat /proc/sys/fs/inotify/max_user_instances /proc/sys/fs/inotify/max_user_watches \
+       /proc/sys/fs/inotify/max_queued_events /proc/sys/vm/max_map_count"
+    ),
+    "8192\n1048576\n65536\n1048576"
+  );
+}
+
+#[test]
 fn declared_env_passes_through() {
   let project = Project::new("cbt-env");
   project.manifest(

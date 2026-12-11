@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Raise the guest's inotify limits to 8192 instances, 1048576 watches and
+  65536 queued events, and `vm.max_map_count` to 1048576.
+
 ## v0.31.0
 
 - Update containerization-framework to 0.18.
