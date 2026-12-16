@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.32.0
+
 - A `[host.sockets]` `source` expands host environment variables: `$NAME`,
   `${NAME}` or `${NAME:-default}`. An unset variable without a default stops
   the container from starting, and `compostbin doctor` fails the socket check.
