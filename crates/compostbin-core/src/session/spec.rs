@@ -1,8 +1,11 @@
+use crate::error::SessionError;
 use crate::host::{Forward, GUEST_SOCKETS_GROUP, GUEST_SPOOL_TARGET};
 use crate::image::{GUEST_PORTS_NAME, ROOT};
 use crate::session::briefing::MANAGED_SETTINGS_TARGET;
 use crate::session::{Process, Session};
 use compostbin_engine::model::{EnvVar, ExecSpec, Mount, Resources, RunSpec};
+use std::borrow::Cow;
+use std::env::VarError;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -69,33 +72,44 @@ impl Session {
   }
 
   /// The ports, then the sockets by name.
-  pub fn forwards(&self) -> Vec<Forward> {
+  pub fn forwards(&self) -> Result<Vec<Forward>, SessionError> {
     let host = &self.manifest.host;
-    let ports = host.ports.iter().copied().map(Forward::from);
-    let sockets = host
-      .socket_targets()
-      .zip(0..)
-      .map(|((target, socket), index)| {
-        Forward::socket(self.resolver.resolve(&socket.source), target, socket.mode, index)
-      });
+    let ports = host
+      .ports
+      .iter()
+      .copied()
+      .map(|port| Ok(Forward::from(port)));
+    let sockets = host.sockets.iter().zip(0..).map(|((name, socket), index)| {
+      let source = expand_source(name, &socket.source)?;
+      Ok(Forward::socket(
+        self.resolver.resolve(&source),
+        socket.target(name),
+        socket.mode,
+        index,
+      ))
+    });
 
     ports.chain(sockets).collect()
   }
 
-  fn process(&self) -> Vec<String> {
-    let forwards = self.forwards();
+  fn process(&self) -> Result<Vec<String>, SessionError> {
+    let forwards = self.forwards()?;
 
     if forwards.is_empty() {
-      return KEEPALIVE_COMMAND
-        .iter()
-        .copied()
-        .map(str::to_string)
-        .collect();
+      return Ok(
+        KEEPALIVE_COMMAND
+          .iter()
+          .copied()
+          .map(str::to_string)
+          .collect(),
+      );
     }
 
-    std::iter::once(GUEST_PORTS_NAME.to_string())
-      .chain(forwards.iter().map(Forward::guest_argument))
-      .collect()
+    Ok(
+      std::iter::once(GUEST_PORTS_NAME.to_string())
+        .chain(forwards.iter().map(Forward::guest_argument))
+        .collect(),
+    )
   }
 
   /// `[container] env`, then `[container.environment]`, which wins over a variable both name.
@@ -119,11 +133,11 @@ impl Session {
       .collect()
   }
 
-  pub(super) fn run_spec(&self) -> RunSpec {
+  pub(super) fn run_spec(&self) -> Result<RunSpec, SessionError> {
     let container = &self.manifest.container;
 
-    RunSpec {
-      arguments: self.process(),
+    Ok(RunSpec {
+      arguments: self.process()?,
       env: self.inherited_env(),
       image: self.image(),
       mounts: self.mounts(),
@@ -137,7 +151,7 @@ impl Session {
       // as the image's user.
       user: self.manifest.host.has_sockets().then(|| ROOT.to_string()),
       workdir: Some(self.workdir()),
-    }
+    })
   }
 
   /// Not interactive, or it would swallow stdin meant for the attached process.
@@ -225,6 +239,24 @@ impl Session {
   }
 }
 
+/// `source` with each `$NAME`, `${NAME}` and `${NAME:-default}` taken from the host's environment. An empty
+/// value counts as unset, as `:-` does in the shell.
+fn expand_source(socket: &str, source: &str) -> Result<String, SessionError> {
+  let lookup = |variable: &str| match std::env::var(variable) {
+    Ok(value) if !value.is_empty() => Ok(Some(value)),
+    Ok(_) | Err(VarError::NotPresent) => Err("unset or empty"),
+    Err(VarError::NotUnicode(_)) => Err("not UTF-8"),
+  };
+
+  shellexpand::env_with_context(source, lookup)
+    .map(Cow::into_owned)
+    .map_err(|error| SessionError::SocketSource {
+      socket: socket.to_string(),
+      variable: error.var_name,
+      cause: error.cause,
+    })
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -283,7 +315,7 @@ mod tests {
       },
     ];
 
-    assert_eq!(session.run_spec().env, expected);
+    assert_eq!(session.run_spec().expect("run spec").env, expected);
     assert_eq!(session.setup_spec("true").env[..2], expected);
     assert_eq!(session.exec_spec([]).env[..2], expected);
     assert_eq!(
@@ -416,7 +448,7 @@ mod tests {
     let sessions = "/Users/user/.local/state/compostbin/sessions/compostbin-cb";
 
     assert_eq!(
-      session().run_spec(),
+      session().run_spec().expect("run spec"),
       RunSpec {
         arguments: KEEPALIVE_COMMAND.map(str::to_string).to_vec(),
         env: vec![EnvVar::Inherit("ANTHROPIC_API_KEY".to_string())],
@@ -483,7 +515,7 @@ mod tests {
 
     assert_eq!(session.image(), "compostbin/compostbin-cb:latest");
     assert_eq!(
-      session.run_spec().image,
+      session.run_spec().expect("run spec").image,
       "compostbin/compostbin-cb:latest",
       "the session must run the image it built"
     );
@@ -495,7 +527,7 @@ mod tests {
     session.manifest.host.ports = vec![7001, 7002];
 
     assert_eq!(
-      session.run_spec().arguments,
+      session.run_spec().expect("run spec").arguments,
       [
         GUEST_PORTS_NAME.to_string(),
         Forward::from(7001).guest_argument(),
@@ -510,7 +542,10 @@ mod tests {
     let mut session = session();
     session.manifest.host.ports = vec![7001, 7002];
 
-    assert_eq!(session.forwards(), [Forward::from(7001), Forward::from(7002)]);
+    assert_eq!(
+      session.forwards().expect("forwards"),
+      [Forward::from(7001), Forward::from(7002)]
+    );
   }
 
   #[test]
@@ -531,7 +566,7 @@ mod tests {
     .into();
 
     assert_eq!(
-      session.forwards(),
+      session.forwards().expect("forwards"),
       [
         Forward::from(7001),
         Forward::socket(
@@ -547,6 +582,52 @@ mod tests {
           1
         ),
       ]
+    );
+  }
+
+  #[test]
+  fn expands_a_sockets_source_from_the_hosts_environment() {
+    let mut session = session();
+    session.manifest.host.sockets = [
+      ("braced".to_string(), HostSocket::new("${HOME}/agent.sock")),
+      ("bare".to_string(), HostSocket::new("$HOME/agent.sock")),
+      (
+        "fallback".to_string(),
+        HostSocket::new("${COMPOSTBIN_TEST_UNSET:-/tmp/agent.sock}"),
+      ),
+    ]
+    .into();
+
+    let home = std::env::var("HOME").expect("HOME");
+    let sources: Vec<String> = session
+      .forwards()
+      .expect("forwards")
+      .into_iter()
+      .map(|forward| forward.upstream.to_string())
+      .collect();
+
+    assert_eq!(
+      sources,
+      [
+        format!("{home}/agent.sock"),
+        format!("{home}/agent.sock"),
+        "/tmp/agent.sock".to_string(),
+      ]
+    );
+  }
+
+  #[test]
+  fn refuses_a_sockets_source_naming_an_unset_variable() {
+    let mut session = session();
+    session.manifest.host.sockets = [("mcp".to_string(), HostSocket::new("${COMPOSTBIN_TEST_UNSET}/mcp.sock"))].into();
+
+    let error = session
+      .run_spec()
+      .expect_err("an unset variable should not expand");
+
+    assert_eq!(
+      error.to_string(),
+      "socket `mcp`'s source: `$COMPOSTBIN_TEST_UNSET` is unset or empty"
     );
   }
 
@@ -587,22 +668,25 @@ mod tests {
   fn runs_the_relay_as_root_for_sockets() {
     let mut session = session();
     assert_eq!(
-      session.run_spec().user,
+      session.run_spec().expect("run spec").user,
       None,
       "nothing to relay, nothing to run as root"
     );
 
     session.manifest.host.ports = vec![7001];
-    assert_eq!(session.run_spec().user, None, "ports need no root");
+    assert_eq!(session.run_spec().expect("run spec").user, None, "ports need no root");
 
     session.manifest.host.ports = Vec::new();
     session.manifest.host.sockets = [("mcp".to_string(), HostSocket::new("/host/mcp.sock"))].into();
-    let spec = session.run_spec();
+    let spec = session.run_spec().expect("run spec");
 
     assert_eq!(spec.user.as_deref(), Some("root"));
     assert_eq!(
       spec.arguments,
-      [GUEST_PORTS_NAME.to_string(), session.forwards()[0].guest_argument(),]
+      [
+        GUEST_PORTS_NAME.to_string(),
+        session.forwards().expect("forwards")[0].guest_argument(),
+      ]
     );
   }
 }

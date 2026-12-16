@@ -106,7 +106,11 @@ mode   = "0600"
 like a port. Names are letters, digits, `-`, `_` and `.`, not starting with
 `.`.
 
-- `source` (required): the socket on the host. `~` is allowed.
+- `source` (required): the socket on the host. `~` is allowed, as are
+  `$NAME`, `${NAME}` and `${NAME:-default}`, read from the environment
+  `compostbin run` starts in, as in `source = "${SSH_AUTH_SOCK}"`. An empty
+  variable counts as unset, and an unset one without a default stops the
+  container from starting. `$$` is a literal `$`.
 - `target` (`/run/compostbin/sockets/<name>`): where it answers in the guest,
   an absolute path of letters, digits, `-`, `_`, `.` and `/`, without `..` and
   outside every mount, since the relay replaces whatever is there. Its

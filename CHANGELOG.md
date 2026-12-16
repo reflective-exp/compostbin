@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A `[host.sockets]` `source` expands host environment variables: `$NAME`,
+  `${NAME}` or `${NAME:-default}`. An unset variable without a default stops
+  the container from starting, and `compostbin doctor` fails the socket check.
+
 ## v0.31.1
 
 - Raise the guest's inotify limits to 8192 instances, 1048576 watches and

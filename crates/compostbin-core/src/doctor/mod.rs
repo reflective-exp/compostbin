@@ -480,6 +480,38 @@ mod tests {
   }
 
   #[test]
+  fn fails_a_socket_whose_source_names_an_unset_variable() {
+    let home = TempDir::new().expect("temp dir");
+    let base = home.path().canonicalize().expect("canonical temp");
+    let mut session = session(&home, &quoted(&base, "workspace"));
+    session.manifest.host.ports = vec![7001];
+    session.manifest.host.sockets = [(
+      "mcp".to_string(),
+      crate::manifest::HostSocket::new("${COMPOSTBIN_TEST_UNSET}"),
+    )]
+    .into();
+
+    let checks = diagnose(
+      &session,
+      &RecordingEngine::with_images(&["compostbin/base:latest"]),
+      &in_keychain(),
+      false,
+    );
+
+    let sockets = check(&checks, "host sockets");
+    assert_eq!(sockets.status, Status::Fail, "{sockets:?}");
+    assert_eq!(
+      sockets.detail,
+      "socket `mcp`'s source: `$COMPOSTBIN_TEST_UNSET` is unset or empty"
+    );
+    assert_eq!(
+      check(&checks, "host ports").items.len(),
+      1,
+      "a socket's source does not stop the ports from being listed"
+    );
+  }
+
+  #[test]
   fn lists_every_command_the_guest_can_run_on_the_host() {
     let home = TempDir::new().expect("temp dir");
     let base = home.path().canonicalize().expect("canonical temp");

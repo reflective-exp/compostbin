@@ -58,7 +58,7 @@ impl Session {
     machine: &impl Machine,
     notify: &(dyn Fn(Notice) + Sync),
   ) -> Result<(), SessionError> {
-    let spec = self.run_spec();
+    let spec = self.run_spec()?;
 
     for (target, _) in self.manifest.host.socket_targets() {
       if let Some(mount) = spec
@@ -173,7 +173,7 @@ impl Session {
     self.create(images, machine, notify)?;
     self.await_sockets(machine, notify)?;
 
-    let bound = host::listen_all(machine, &self.container_name(), &self.forwards(), &|event| {
+    let bound = host::listen_all(machine, &self.container_name(), &self.forwards()?, &|event| {
       notify(Notice::Port(event))
     })?;
 
@@ -421,9 +421,9 @@ mod tests {
       engine.calls(),
       [
         Call::IsRunning("compostbin-cb".to_string()),
-        Call::Missing(session.run_spec().image),
-        Call::IsPrepared(session.run_spec().image),
-        Call::Run(session.run_spec()),
+        Call::Missing(session.run_spec().expect("run spec").image),
+        Call::IsPrepared(session.run_spec().expect("run spec").image),
+        Call::Run(session.run_spec().expect("run spec")),
         Call::Exec(session.process_spec(&root_shell())),
       ]
     );
@@ -442,9 +442,9 @@ mod tests {
       engine.calls(),
       [
         Call::IsRunning("compostbin-cb".to_string()),
-        Call::Missing(session.run_spec().image),
-        Call::IsPrepared(session.run_spec().image),
-        Call::Run(session.run_spec()),
+        Call::Missing(session.run_spec().expect("run spec").image),
+        Call::IsPrepared(session.run_spec().expect("run spec").image),
+        Call::Run(session.run_spec().expect("run spec")),
         claude(&session),
       ]
     );
@@ -483,7 +483,7 @@ mod tests {
   #[test]
   fn run_says_when_it_unpacks_the_image_first() {
     let (_temp, session) = fixtures::temp_session(MANIFEST, PROJECT);
-    let image = session.run_spec().image;
+    let image = session.run_spec().expect("run spec").image;
     let unpacking = |engine: &RecordingEngine| {
       let said = std::sync::Mutex::new(Vec::new());
 
@@ -624,11 +624,11 @@ mod tests {
     let position = |wanted: &Call| calls.iter().position(|call| call == wanted);
     let listened = position(&Call::Listen(
       session.container_name(),
-      session.forwards()[0].vsock_port(),
+      session.forwards().expect("forwards")[0].vsock_port(),
     ))
     .expect("the port should have been listened for");
 
-    assert!(position(&Call::Run(session.run_spec())) < Some(listened));
+    assert!(position(&Call::Run(session.run_spec().expect("run spec"))) < Some(listened));
     assert!(Some(listened) < position(&claude(&session)));
   }
 
@@ -649,7 +649,7 @@ mod tests {
     let waited = position(&Call::Exec(session.sockets_ready_spec().expect("a socket to wait for")));
 
     assert!(waited.is_some(), "{calls:?}");
-    assert!(position(&Call::Run(session.run_spec())) < waited);
+    assert!(position(&Call::Run(session.run_spec().expect("run spec"))) < waited);
     assert!(waited < position(&claude(&session)));
   }
 
@@ -746,7 +746,7 @@ mod tests {
     let (_temp, mut session) = fixtures::temp_session(MANIFEST, PROJECT);
     session.user.claude.keychain = true;
     let said = std::sync::Mutex::new(Vec::new());
-    let engine = RecordingEngine::with_prepared(&[&session.run_spec().image]);
+    let engine = RecordingEngine::with_prepared(&[&session.run_spec().expect("run spec").image]);
 
     session
       .run(

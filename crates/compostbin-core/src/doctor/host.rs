@@ -42,7 +42,16 @@ pub fn ports(session: &Session) -> Check {
     return check("host ports", Status::Ok, "no [host] ports: nothing is forwarded");
   }
 
-  forwarded("host ports", session, |forward| match forward.upstream {
+  let forwards: Vec<Forward> = session
+    .manifest
+    .host
+    .ports
+    .iter()
+    .copied()
+    .map(Forward::from)
+    .collect();
+
+  forwarded("host ports", &forwards, |forward| match forward.upstream {
     Upstream::Tcp(_) => Some(forward.guest_address()),
     Upstream::Unix(_) => None,
   })
@@ -53,16 +62,20 @@ pub fn sockets(session: &Session) -> Check {
     return check("host sockets", Status::Ok, "no [host] sockets: nothing is forwarded");
   }
 
-  forwarded("host sockets", session, |forward| match &forward.upstream {
+  let forwards = match session.forwards() {
+    Ok(forwards) => forwards,
+    Err(error) => return check("host sockets", Status::Fail, error.to_string()),
+  };
+
+  forwarded("host sockets", &forwards, |forward| match &forward.upstream {
     Upstream::Unix(path) => Some(format!("{} → {}", forward.guest_address(), path.display())),
     Upstream::Tcp(_) => None,
   })
 }
 
 /// The forwards `label` names, each probed on the host.
-fn forwarded(name: &'static str, session: &Session, label: impl Fn(&Forward) -> Option<String>) -> Check {
-  let probed: Vec<(String, bool)> = session
-    .forwards()
+fn forwarded(name: &'static str, forwards: &[Forward], label: impl Fn(&Forward) -> Option<String>) -> Check {
+  let probed: Vec<(String, bool)> = forwards
     .iter()
     .filter_map(|forward| Some((label(forward)?, answering(&forward.upstream))))
     .collect();

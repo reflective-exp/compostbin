@@ -119,6 +119,11 @@ pub enum SessionError {
   Engine(EngineError),
   Io(PathError),
   Record(ManifestError),
+  SocketSource {
+    socket: String,
+    variable: String,
+    cause: &'static str,
+  },
   /// The relay would replace what the mount holds at the target.
   SocketInMount {
     target: PathBuf,
@@ -133,6 +138,11 @@ impl fmt::Display for SessionError {
       Self::Engine(error) => error.fmt(formatter),
       Self::Io(error) => error.fmt(formatter),
       Self::Record(error) => write!(formatter, "recording the container's mounts: {error}"),
+      Self::SocketSource {
+        socket,
+        variable,
+        cause,
+      } => write!(formatter, "socket `{socket}`'s source: `${variable}` is {cause}"),
       Self::SocketInMount { target, mount } => write!(
         formatter,
         "socket target {} is inside the mount at {}",
@@ -150,7 +160,7 @@ impl Error for SessionError {
       Self::Engine(error) => error.source(),
       Self::Io(error) => error.source(),
       Self::Record(error) => Some(error),
-      Self::SocketInMount { .. } => None,
+      Self::SocketSource { .. } | Self::SocketInMount { .. } => None,
     }
   }
 }
