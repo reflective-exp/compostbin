@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.32.0
+
 - A watchdog evicts the guest's cached dentries and inodes whenever the host's
   open files pass `[watchdog] host_open_files_percent` of `kern.maxfiles` (`75`
   by default; `100` never). The host keeps a file open for each shared file the
