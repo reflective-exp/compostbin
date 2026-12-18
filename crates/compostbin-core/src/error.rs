@@ -199,6 +199,21 @@ impl fmt::Display for InvalidSize {
 impl Error for InvalidSize {}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InvalidPercent(pub(crate) i64);
+
+impl fmt::Display for InvalidPercent {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    write!(
+      formatter,
+      "{} is not a percentage: expected a whole number from 0 to 100",
+      self.0
+    )
+  }
+}
+
+impl Error for InvalidPercent {}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct InvalidSocketMode(pub(crate) String);
 
 impl fmt::Display for InvalidSocketMode {

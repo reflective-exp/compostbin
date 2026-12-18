@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A watchdog evicts the guest's cached dentries and inodes whenever the host's
+  open files pass `[watchdog] host_open_files_percent` of `kern.maxfiles` (`75`
+  by default; `100` never). The host keeps a file open for each shared file the
+  guest has cached, so one session reading a large tree could exhaust the
+  host's limit, and then every process on the host failed to open files.
+
 ## v0.32.0
 
 - A `[host.sockets]` `source` expands host environment variables: `$NAME`,

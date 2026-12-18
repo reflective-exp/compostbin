@@ -47,6 +47,23 @@ RUST_LOG = "info"
 
 [Local overrides](local.md) may replace any of these.
 
+## [watchdog]
+
+Checks the host every few seconds while a session runs.
+
+``` toml
+[watchdog]
+host_open_files_percent = 75
+```
+
+- `host_open_files_percent` (`75`): once the host's open files pass this
+  percentage of its limit (`kern.num_files` of `kern.maxfiles`), the guest
+  evicts its cached dentries and inodes. The host keeps a file open for each
+  shared file or directory the guest has cached, so a session that reads a
+  large tree can otherwise exhaust the host's limit, and then every process on
+  the host fails to open files. A whole number from 0 to 100; `100` never
+  evicts.
+
 ## [image]
 
 This project's additions to the shared base. Any entry means a derived image,

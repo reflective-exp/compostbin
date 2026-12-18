@@ -19,7 +19,7 @@ mod unpacked;
 use compostbin_engine::builder::Builder;
 use compostbin_engine::error::EngineError;
 use compostbin_engine::images::Images;
-use compostbin_engine::machine::{Listener, Machine};
+use compostbin_engine::machine::{GuestCache, Listener, Machine};
 use compostbin_engine::model::{BuildPlan, ExecSpec, Resources, RunSpec};
 use containerization_framework::containerization::container::container_manager::CreateWithRootfsOptions;
 use containerization_framework::containerization::container::{ContainerManager, LinuxContainer};
@@ -422,6 +422,17 @@ impl Machine for FrameworkMachine {
     Ok(Box::new(Vsock(listener)))
   }
 
+  fn guest_cache(&self, name: &str) -> Result<Box<dyn GuestCache>, EngineError> {
+    let booted = self.running.booted(name).ok_or_else(|| {
+      EngineError::unavailable(
+        format!("reach {name}'s dentry and inode caches"),
+        "this process is not running it",
+      )
+    })?;
+
+    Ok(Box::new(AgentCache(booted)))
+  }
+
   fn is_running(&self, name: &str) -> bool {
     // Not `Running`, which only knows this process's containers.
     control::served(&control_socket(&self.runtime_dir, name))
@@ -438,6 +449,27 @@ impl Machine for FrameworkMachine {
 
 /// Local so it can implement `Listener`.
 struct Vsock(VsockListener);
+
+struct AgentCache(Arc<Booted>);
+
+impl GuestCache for AgentCache {
+  /// Through the guest agent, because the container's own `/proc/sys` is read-only.
+  fn evict(&self) -> Result<(), EngineError> {
+    let agent = self
+      .0
+      .container
+      .with_virtual_machine_instance(|instance| instance.dial_agent().block_on())
+      .block_on()?;
+
+    let dropped = agent
+      .sysctl(&[("vm.drop_caches".to_string(), "2".to_string())].into())
+      .block_on();
+    let closed = agent.close().block_on();
+
+    dropped?;
+    Ok(closed?)
+  }
+}
 
 impl Listener for Vsock {
   fn accept(&self) -> Option<OwnedFd> {

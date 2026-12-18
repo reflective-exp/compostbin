@@ -2,6 +2,7 @@ pub mod briefing;
 pub mod credentials;
 pub mod record;
 pub mod settings;
+pub mod watchdog;
 
 #[cfg(test)]
 pub(crate) mod fixtures;
@@ -47,6 +48,7 @@ pub enum Notice {
     code: i32,
   },
   AgentStopped(PathError),
+  WatchdogStopped(watchdog::WatchdogError),
   CleanupFailed(PathError),
 }
 

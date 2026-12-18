@@ -1,4 +1,4 @@
-use crate::error::{At, InvalidSize, InvalidSocketMode, ManifestError};
+use crate::error::{At, InvalidPercent, InvalidSize, InvalidSocketMode, ManifestError};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize, Serializer};
 use std::collections::{BTreeMap, BTreeSet};
@@ -8,6 +8,7 @@ use toml::{Table, Value};
 const DEFAULT_CONTAINER_CPUS: u32 = 4;
 const DEFAULT_CONTAINER_DISK: Size = Size::gibibytes(8);
 const DEFAULT_CONTAINER_MEMORY: Size = Size::gibibytes(8);
+const DEFAULT_WATCHDOG_HOST_OPEN_FILES_PERCENT: Percent = Percent(75);
 const DEFAULT_HOST_CONCURRENCY: usize = 8;
 const DEFAULT_IMAGE: &str = "compostbin/base:latest";
 pub const MANIFEST_RELATIVE_PATH: &str = ".config/compostbin.toml";
@@ -34,6 +35,8 @@ pub struct Manifest {
   )]
   pub paths: Vec<PathEntry>,
   pub project: ProjectConfig,
+  #[serde(skip_serializing_if = "WatchdogConfig::is_default")]
+  pub watchdog: WatchdogConfig,
   #[serde(skip_serializing_if = "WorkspaceConfig::is_default")]
   pub workspace: WorkspaceConfig,
 }
@@ -431,6 +434,38 @@ impl std::fmt::Display for Size {
   }
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(try_from = "i64", into = "i64")]
+pub struct Percent(u8);
+
+impl Percent {
+  pub fn can_be_exceeded(self) -> bool {
+    self.0 < 100
+  }
+
+  pub fn exceeded_by(self, used: u64, limit: u64) -> bool {
+    u128::from(used) * 100 > u128::from(self.0) * u128::from(limit)
+  }
+}
+
+impl TryFrom<i64> for Percent {
+  type Error = InvalidPercent;
+
+  fn try_from(number: i64) -> Result<Self, InvalidPercent> {
+    u8::try_from(number)
+      .ok()
+      .filter(|&percent| percent <= 100)
+      .map(Self)
+      .ok_or(InvalidPercent(number))
+  }
+}
+
+impl From<Percent> for i64 {
+  fn from(percent: Percent) -> Self {
+    percent.0.into()
+  }
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct HostConfig {
@@ -705,6 +740,28 @@ impl Default for ProjectConfig {
   }
 }
 
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct WatchdogConfig {
+  /// Past this share of the host's open-file limit, the guest evicts its dentries and inodes, which hold host files
+  /// open.
+  pub host_open_files_percent: Percent,
+}
+
+impl Default for WatchdogConfig {
+  fn default() -> Self {
+    Self {
+      host_open_files_percent: DEFAULT_WATCHDOG_HOST_OPEN_FILES_PERCENT,
+    }
+  }
+}
+
+impl WatchdogConfig {
+  fn is_default(&self) -> bool {
+    *self == Self::default()
+  }
+}
+
 #[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct WorkspaceConfig {
@@ -773,6 +830,9 @@ impl Manifest {
       project: ProjectConfig {
         image: "image".to_string(),
         name: Some("name".to_string()),
+      },
+      watchdog: WatchdogConfig {
+        host_open_files_percent: Percent(90),
       },
       workspace: WorkspaceConfig {
         roots: vec!["~/workspace".to_string()],
@@ -1601,6 +1661,51 @@ source = "~/a-first"
   }
 
   #[test]
+  fn reads_and_writes_a_percentage() {
+    for number in [0u8, 75, 100] {
+      let text = format!("[watchdog]\nhost_open_files_percent = {number}\n");
+      let manifest: Manifest = toml::from_str(&text).expect("a percentage should parse");
+
+      assert_eq!(manifest.watchdog.host_open_files_percent, Percent(number));
+    }
+
+    let manifest: Manifest = toml::from_str("[watchdog]\nhost_open_files_percent = 90\n").expect("parse");
+    assert!(
+      toml::to_string(&manifest)
+        .expect("serialize")
+        .contains("[watchdog]\nhost_open_files_percent = 90")
+    );
+  }
+
+  #[test]
+  fn refuses_what_is_not_a_percentage() {
+    for number in [-1, 101, 1000] {
+      assert!(
+        Percent::try_from(number).is_err(),
+        "{number} should not be a percentage"
+      );
+    }
+
+    let error =
+      toml::from_str::<Manifest>("[watchdog]\nhost_open_files_percent = 101\n").expect_err("101 is not a percentage");
+    assert!(error.to_string().contains("101 is not a percentage"), "{error}");
+
+    toml::from_str::<Manifest>("[watchdog]\nhost_open_files_percent = \"75%\"\n")
+      .expect_err("a string is not a number");
+  }
+
+  #[test]
+  fn a_percentage_is_exceeded_only_by_more_than_its_share() {
+    assert!(!Percent(75).exceeded_by(750, 1000), "reaching it is not exceeding it");
+    assert!(Percent(75).exceeded_by(751, 1000));
+    assert!(Percent(0).exceeded_by(1, 1000), "anything at all exceeds 0");
+    assert!(
+      !Percent(100).exceeded_by(1000, 1000),
+      "nothing exceeds 100, so the watchdog never evicts"
+    );
+  }
+
+  #[test]
   fn applies_defaults() {
     let manifest: Manifest = toml::from_str("").expect("empty manifest should parse");
 
@@ -1612,6 +1717,8 @@ source = "~/a-first"
     assert_eq!(manifest.container.env, [] as [String; 0]);
     assert_eq!(manifest.container.memory, Size::gibibytes(8));
     assert_eq!(manifest.container.setup, [] as [String; 0]);
+
+    assert_eq!(manifest.watchdog.host_open_files_percent, Percent(75));
 
     assert_eq!(manifest.workspace.roots, [] as [String; 0]);
     assert_eq!(manifest.paths.len(), 0);

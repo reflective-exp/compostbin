@@ -29,6 +29,7 @@ fn notify(keychain: &Keychain, notice: Notice) {
     ),
     Notice::SetupFailed { line, code } => eprintln!("compostbin: setup `{line}` exited {code}"),
     Notice::AgentStopped(error) => eprintln!("compostbin: the host command agent stopped: {error}"),
+    Notice::WatchdogStopped(error) => eprintln!("compostbin: the host-files watchdog stopped: {error}"),
     Notice::CleanupFailed(error) => eprintln!("compostbin: could not clean up after the session: {error}"),
   }
 }

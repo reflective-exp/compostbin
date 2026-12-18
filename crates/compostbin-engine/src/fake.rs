@@ -1,13 +1,14 @@
 use crate::builder::Builder;
 use crate::error::EngineError;
 use crate::images::Images;
-use crate::machine::{Listener, Machine};
+use crate::machine::{GuestCache, Listener, Machine};
 use crate::model::{BuildPlan, ExecSpec, Resources, RunSpec};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -20,6 +21,7 @@ pub enum Call {
   IsRunning(String),
   Listen(String, u32),
   Missing(String),
+  GuestCache(String),
   References,
   Run(RunSpec),
   Version,
@@ -54,6 +56,7 @@ pub struct RecordingEngine {
   listening: RefCell<HashMap<u32, Arc<Doorway>>>,
   running: RefCell<Vec<String>>,
   prepared: RefCell<Vec<String>>,
+  evictions: Arc<AtomicUsize>,
   /// `None` makes `references` fail.
   images: Option<Vec<String>>,
   missing: Option<String>,
@@ -104,6 +107,11 @@ impl RecordingEngine {
     self.calls.all()
   }
 
+  /// Counts across every guest cache this engine has handed out.
+  pub fn evictions(&self) -> usize {
+    self.evictions.load(Ordering::Relaxed)
+  }
+
   /// Connects to `port` as the guest; `ConnectionRefused` when nothing listens there.
   pub fn connect(&self, port: u32) -> io::Result<UnixStream> {
     let refused = || io::Error::from(io::ErrorKind::ConnectionRefused);
@@ -143,6 +151,15 @@ impl Listener for ChannelListener {
 
   fn finish(&self) {
     lock(&self.doorway.sender).take();
+  }
+}
+
+struct CountingCache(Arc<AtomicUsize>);
+
+impl GuestCache for CountingCache {
+  fn evict(&self) -> Result<(), EngineError> {
+    self.0.fetch_add(1, Ordering::Relaxed);
+    Ok(())
   }
 }
 
@@ -204,6 +221,12 @@ impl Machine for RecordingEngine {
       doorway,
       receiver: Mutex::new(receiver),
     }))
+  }
+
+  fn guest_cache(&self, name: &str) -> Result<Box<dyn GuestCache>, EngineError> {
+    self.calls.record(Call::GuestCache(name.to_string()));
+
+    Ok(Box::new(CountingCache(Arc::clone(&self.evictions))))
   }
 
   fn is_running(&self, name: &str) -> bool {

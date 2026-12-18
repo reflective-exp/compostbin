@@ -4,6 +4,7 @@ use crate::image;
 use crate::manifest::TomlFile;
 use crate::session::credentials::{self, CredentialStore, CredentialsFile};
 use crate::session::record::Record;
+use crate::session::watchdog::{self, OpenFiles};
 use crate::session::{Notice, Session, briefing, settings};
 use compostbin_engine::error::EngineError;
 use compostbin_engine::images::Images;
@@ -159,8 +160,8 @@ impl Session {
     Ok(())
   }
 
-  /// The agent, relay and credential watcher are threads because the VM the guest connects to dies
-  /// with this process.
+  /// The agent, relay, credential watcher and watchdog are threads because the VM the guest connects to
+  /// dies with this process.
   fn launch(
     &self,
     images: &impl Images,
@@ -176,6 +177,13 @@ impl Session {
     let bound = host::listen_all(machine, &self.container_name(), &self.forwards()?, &|event| {
       notify(Notice::Port(event))
     })?;
+
+    let threshold = self.manifest.watchdog.host_open_files_percent;
+    let cache = if threshold.can_be_exceeded() {
+      Some(machine.guest_cache(&self.container_name())?)
+    } else {
+      None
+    };
 
     let stop = AtomicBool::new(false);
     let spool = self.spool();
@@ -203,6 +211,20 @@ impl Session {
 
       if self.user.claude.keychain {
         scope.spawn(|| credentials::watch(&self.claude_home(), credentials, &stop));
+      }
+
+      if let Some(cache) = &cache {
+        scope.spawn(|| {
+          if let Err(error) = watchdog::watch(
+            cache.as_ref(),
+            threshold,
+            OpenFiles::host,
+            watchdog::CHECK_INTERVAL,
+            &stop,
+          ) {
+            notify(Notice::WatchdogStopped(error));
+          }
+        });
       }
 
       let code = match self.set_up(machine, process, notify) {
@@ -269,7 +291,7 @@ impl Session {
 mod tests {
   use super::*;
   use crate::host::Spool;
-  use crate::manifest::{HostSocket, MANIFEST_RELATIVE_PATH, PathEntry};
+  use crate::manifest::{HostSocket, MANIFEST_RELATIVE_PATH, PathEntry, Percent};
   use crate::session::credentials::FakeStore;
   use crate::session::fixtures::{self, MANIFEST, PROJECT};
   use compostbin_engine::fake::{Call, RecordingEngine};
@@ -424,6 +446,7 @@ mod tests {
         Call::Missing(session.run_spec().expect("run spec").image),
         Call::IsPrepared(session.run_spec().expect("run spec").image),
         Call::Run(session.run_spec().expect("run spec")),
+        Call::GuestCache("compostbin-cb".to_string()),
         Call::Exec(session.process_spec(&root_shell())),
       ]
     );
@@ -445,8 +468,42 @@ mod tests {
         Call::Missing(session.run_spec().expect("run spec").image),
         Call::IsPrepared(session.run_spec().expect("run spec").image),
         Call::Run(session.run_spec().expect("run spec")),
+        Call::GuestCache("compostbin-cb".to_string()),
         claude(&session),
       ]
+    );
+  }
+
+  #[test]
+  fn run_starts_no_watchdog_at_100_percent() {
+    let (_temp, mut session) = fixtures::temp_session(MANIFEST, PROJECT);
+    session.manifest.watchdog.host_open_files_percent = Percent::try_from(100).expect("a percentage");
+    let engine = RecordingEngine::new();
+
+    run(&session, &engine);
+
+    assert!(
+      !engine
+        .calls()
+        .iter()
+        .any(|call| matches!(call, Call::GuestCache(_))),
+      "{:?}",
+      engine.calls()
+    );
+  }
+
+  #[test]
+  fn run_evicts_while_the_host_is_past_the_threshold() {
+    let (_temp, mut session) = fixtures::temp_session(MANIFEST, PROJECT);
+    session.manifest.watchdog.host_open_files_percent = Percent::try_from(0).expect("a percentage");
+    let engine = RecordingEngine::new();
+
+    run(&session, &engine);
+
+    assert_eq!(
+      engine.evictions(),
+      1,
+      "the first check comes as the session starts, and the fake's process exits at once"
     );
   }
 
@@ -539,7 +596,7 @@ mod tests {
     run(&session, &engine);
 
     assert_eq!(
-      engine.calls()[4..],
+      engine.calls()[5..],
       [
         Call::Exec(session.setup_spec("./bin/setup")),
         Call::Exec(session.setup_spec("true")),
@@ -603,7 +660,7 @@ mod tests {
 
     assert_eq!(said.into_inner().expect("unpoisoned"), [("false".to_string(), 3)]);
     assert_eq!(
-      engine.calls()[4..],
+      engine.calls()[5..],
       [
         Call::Exec(session.setup_spec("false")),
         Call::Exec(session.process_spec(&root_shell())),
