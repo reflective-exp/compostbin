@@ -54,11 +54,13 @@ ports       = [7001, 7002]
   clipboard's image. See [Clipboard](#clipboard). Also set by the global
   config's `[host] clipboard`.
 - `concurrency` (`8`): how many host commands may run at once. Subagents call
-  `compostbin-host` independently.
+  `compostbin-host` independently. The global config's `[host] concurrency`
+  sets the default.
 - `ports` (`[]`): host loopback ports the guest reaches at its own `localhost`.
-  See [Ports](#ports).
+  See [Ports](#ports). The global config's `[host] ports` are forwarded too.
 - `sockets` (`{}`): host Unix sockets by name, as `[host.sockets.<name>]`
-  tables. See [Sockets](#sockets).
+  tables. See [Sockets](#sockets). The global config's `[host.sockets]` are
+  relayed too.
 
 The host-command channel is only created and mounted when a command or the
 clipboard is declared.

@@ -2,6 +2,7 @@
 //! the inner error's `source`, not the inner error, so a chain never prints the
 //! same message twice.
 
+use crate::manifest::USER_CONFIG_PATH;
 use compostbin_engine::error::EngineError;
 use std::error::Error;
 use std::fmt;
@@ -83,8 +84,20 @@ impl From<PathError> for ImageError {
 #[derive(Debug)]
 pub enum ManifestError {
   Io(PathError),
-  Parse { path: PathBuf, source: toml::de::Error },
-  Render { path: PathBuf, source: toml::ser::Error },
+  Parse {
+    path: PathBuf,
+    source: toml::de::Error,
+  },
+  Render {
+    path: PathBuf,
+    source: toml::ser::Error,
+  },
+  /// The manifest at `path` declares `socket`, which clashes with the user config's `global`.
+  SocketConflict {
+    path: PathBuf,
+    socket: String,
+    global: String,
+  },
 }
 
 impl fmt::Display for ManifestError {
@@ -93,6 +106,16 @@ impl fmt::Display for ManifestError {
       Self::Io(error) => error.fmt(formatter),
       Self::Parse { path, source } => write!(formatter, "{}: {source}", path.display()),
       Self::Render { path, source } => write!(formatter, "{}: {source}", path.display()),
+      Self::SocketConflict { path, socket, global } if socket == global => write!(
+        formatter,
+        "{}: socket `{socket}` differs from the one {USER_CONFIG_PATH} declares",
+        path.display()
+      ),
+      Self::SocketConflict { path, socket, global } => write!(
+        formatter,
+        "{}: socket `{socket}` shares its target with socket `{global}` in {USER_CONFIG_PATH}",
+        path.display()
+      ),
     }
   }
 }
@@ -103,6 +126,7 @@ impl Error for ManifestError {
       Self::Io(error) => error.source(),
       Self::Parse { source, .. } => Some(source),
       Self::Render { source, .. } => Some(source),
+      Self::SocketConflict { .. } => None,
     }
   }
 }

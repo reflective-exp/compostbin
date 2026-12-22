@@ -20,15 +20,29 @@ Keychain item Claude Code keeps for it.
 ## Global configuration
 
 `~/.config/compostbin/config.toml` applies to every session, whichever manifest
-or profile configures it. It takes only `[claude]` and `[host] clipboard`:
+or profile configures it. It takes only these keys:
 
 ``` toml
 [claude]
 keychain = true
 shared   = ["commands"]
 
+[container]
+env = ["GITHUB_TOKEN"]
+
+[container.environment]
+EDITOR = "vi"
+
 [host]
-clipboard = true
+clipboard   = true
+concurrency = 4
+ports       = [7001]
+
+[host.sockets.astaroth]
+source = "~/.astaroth/mcp.sock"
+
+[watchdog]
+host_open_files_percent = 90
 ```
 
 - `keychain` (`false`): copies the Claude Code login between the host's login
@@ -39,8 +53,22 @@ clipboard = true
   interactively once; the login persists across sessions with the container's
   Claude home.
 - `shared` (`[]`): merges into the project's `[claude] shared`.
+- `env` (`[]`): merges into the project's `[container] env`, so every
+  project's code can read these variables.
+- `environment` (`{}`): the project's `[container.environment]` merges into
+  it. A variable takes its value from the last of this file, the manifest and
+  the local manifest to name it in `env` or `environment`.
 - `clipboard` (`false`): turns on the project's `[host] clipboard`; see
   [Clipboard](host.md#clipboard). A manifest cannot turn it back off.
+- `concurrency` (`8`): the default for the project's `[host] concurrency`.
+- `ports` (`[]`): forwarded in every session, beside the project's
+  `[host] ports`. See [Ports](host.md#ports).
+- `sockets` (`{}`): relayed in every session, beside the project's
+  `[host.sockets]`. See [Sockets](host.md#sockets). The session fails to start
+  if a manifest redefines one, or puts another socket at its target.
+- `host_open_files_percent` (`75`): the default for the project's
+  `[watchdog] host_open_files_percent`. See
+  [`[watchdog]`](container.md#watchdog).
 
 Anything `settings.json` refers to by path must be reachable in the guest: the
 session's Claude home is `~/.claude` there too, but an absolute host path such

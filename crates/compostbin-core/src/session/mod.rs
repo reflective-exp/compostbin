@@ -84,12 +84,11 @@ impl Session {
     project_dir: impl Into<PathBuf>,
   ) -> Result<Self, ManifestError> {
     let project_dir = project_dir.into();
-    let mut manifest = match profile {
-      Some(name) => Manifest::parse(&resolver.resolve(&profile_path(name)))?,
-      None => Manifest::load(&project_dir.join(MANIFEST_RELATIVE_PATH))?,
-    };
     let user = UserConfig::load_if_present(&resolver.resolve(USER_CONFIG_PATH))?.unwrap_or_default();
-    manifest.host.clipboard |= user.host.clipboard;
+    let manifest = match profile {
+      Some(name) => Manifest::parse(&resolver.resolve(&profile_path(name)), &user)?,
+      None => Manifest::load_with(&project_dir.join(MANIFEST_RELATIVE_PATH), &user)?,
+    };
 
     Ok(Self {
       manifest,

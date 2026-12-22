@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- The global config file, `~/.config/compostbin/config.toml`, now supports more
+  settings:
+  - `[host] concurrency` and `[watchdog] host_open_files_percent` set defaults
+    for every project. A project's manifest can override them.
+  - Ports listed in `[host] ports` are forwarded in every session, in addition
+    to any ports configured in a project.
+  - Sockets declared under `[host.sockets.<name>]` are relayed in every
+    session, in addition to the project's sockets. If a project declares a
+    socket with the same name but different settings, or puts a different
+    socket at the same path, the session refuses to start.
+  - `[container] env` and `[container.environment]` are combined with the
+    project's settings. If more than one file sets the same variable, the
+    local manifest takes precedence over the project manifest, which takes
+    precedence over the global config.
+  - `[container] env` in a local manifest now adds to the project's list
+    instead of replacing it.
+
 ## v0.33.0
 
 - A watchdog evicts the guest's cached dentries and inodes whenever the host's

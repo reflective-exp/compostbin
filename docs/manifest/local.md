@@ -18,6 +18,9 @@ source = "~/code/vendor/libfoo"
 
 - Each key set replaces the value from the parent manifest, lists included.
   Tables merge key by key, so `cpus` above leaves the manifest's `memory` alone.
+- `[container] env`: added to the manifest's. A variable it names is passed
+  through from the host even if the manifest's `[container.environment]` sets
+  it.
 - `[host.commands.<name>]`: replaces the parent manifest's command of that name,
   without merging sub-keys.
 - `[host.sockets.<name>]`: merges key by key like any table, so it can set

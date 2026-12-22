@@ -38,14 +38,16 @@ RUST_LOG = "info"
   host that are not checked into git.
 - `environment` (`{}`): variables set in container sessions, including setup
   lines and Claude. Variables named in both `env` and `environment` resolve to
-  the `environment` version. Secrets should only be set here from gitignore'd
-  [local manifest](local.md) files.
+  the `environment` version, unless a later file names them in `env`. Files
+  merge in order: [global configuration](claude.md#global-configuration),
+  manifest, [local manifest](local.md). Secrets should only be set here from
+  gitignore'd local manifest files.
 - `memory` (`"8G"`): a number with an optional `G`, `M` or `K` suffix, or a
   bare byte count.
 - `setup` (`[]`): shell lines run as `claude` in the project directory when the
   container is created, before Claude. A failing line stops the session.
 
-[Local overrides](local.md) may replace any of these.
+[Local overrides](local.md) may replace any of these, and add to `env`.
 
 ## [watchdog]
 
@@ -62,7 +64,8 @@ host_open_files_percent = 75
   shared file or directory the guest has cached, so a session that reads a
   large tree can otherwise exhaust the host's limit, and then every process on
   the host fails to open files. A whole number from 0 to 100; `100` never
-  evicts.
+  evicts. The global config's `[watchdog] host_open_files_percent` sets the
+  default.
 
 ## [image]
 

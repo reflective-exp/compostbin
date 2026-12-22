@@ -55,10 +55,21 @@ impl Manifest {
   }
 
   /// Includes the local manifest beside it, if any. Each key it sets replaces the shared one,
-  /// tables merging key by key down to a whole host command, and its `[[paths]]` are added.
-  /// Either file may be absent.
+  /// tables merging key by key down to a whole host command, and its `[container] env` and
+  /// `[[paths]]` are added. Either file may be absent.
   pub fn load(path: &Path) -> Result<Self, ManifestError> {
-    let mut shared = Table::load_if_present(path)?.unwrap_or_default();
+    Self::load_with(path, &UserConfig::default())
+  }
+
+  /// As `load`, over the defaults `user` sets and with what it adds to every manifest.
+  pub fn load_with(path: &Path, user: &UserConfig) -> Result<Self, ManifestError> {
+    let mut manifest = Self::load_over(path, user.defaults())?;
+    user.extend(&mut manifest, path)?;
+    Ok(manifest)
+  }
+
+  fn load_over(path: &Path, mut shared: Table) -> Result<Self, ManifestError> {
+    overlay(&mut shared, Table::load_if_present(path)?.unwrap_or_default(), &[]);
     let local_path = local_path(path);
 
     let Some(mut local) = Table::load_if_present(&local_path)? else {
@@ -80,8 +91,13 @@ impl Manifest {
     Ok(manifest)
   }
 
-  pub fn parse(path: &Path) -> Result<Self, ManifestError> {
-    from_table(path, read_table(path)?)
+  /// `path` alone, without a local manifest, over the defaults `user` sets and with what it adds.
+  pub fn parse(path: &Path, user: &UserConfig) -> Result<Self, ManifestError> {
+    let mut table = user.defaults();
+    overlay(&mut table, read_table(path)?, &[]);
+    let mut manifest = from_table(path, table)?;
+    user.extend(&mut manifest, path)?;
+    Ok(manifest)
   }
 }
 
@@ -117,12 +133,33 @@ fn with_shared_sockets(local: &Table, shared: &Table) -> Table {
 
 const SOURCE_KEY: &str = "source";
 
+const CONTAINER: &[&str] = &["container"];
+/// Gathers every file's names, where other lists take the last file's.
+const ENV: &[&str] = &["container", "env"];
+
 fn overlay(shared: &mut Table, local: Table, at: &[&str]) {
+  // A variable `local` passes through no longer takes the value `shared` gave it.
+  if at == CONTAINER
+    && let (Some(Value::Array(env)), Some(Value::Table(environment))) =
+      (local.get("env"), shared.get_mut("environment"))
+  {
+    for name in env.iter().filter_map(Value::as_str) {
+      environment.remove(name);
+    }
+  }
+
   for (key, value) in local {
     let nested: Vec<&str> = at.iter().copied().chain([key.as_str()]).collect();
 
     match (shared.get_mut(&key), value) {
       (Some(Value::Table(base)), Value::Table(over)) if at != WHOLE_ENTRIES => overlay(base, over, &nested),
+      (Some(Value::Array(base)), Value::Array(over)) if nested == ENV => {
+        for name in over {
+          if !base.contains(&name) {
+            base.push(name);
+          }
+        }
+      }
       (_, value) => {
         shared.insert(key.clone(), value);
       }
@@ -214,7 +251,89 @@ impl TomlFile for UserConfig {}
 #[serde(default, deny_unknown_fields)]
 pub struct UserConfig {
   pub claude: UserClaudeConfig,
+  pub container: UserContainerConfig,
   pub host: UserHostConfig,
+  pub watchdog: UserWatchdogConfig,
+}
+
+impl UserConfig {
+  /// This config's manifest defaults, as a table for the manifest to overlay.
+  fn defaults(&self) -> Table {
+    let mut defaults = Table::new();
+    let mut set = |name: &str, key: &str, value: Value| {
+      if let Value::Table(table) = defaults
+        .entry(name)
+        .or_insert_with(|| Value::Table(Table::new()))
+      {
+        table.insert(key.to_string(), value);
+      }
+    };
+
+    if !self.container.env.is_empty() {
+      let env = self
+        .container
+        .env
+        .iter()
+        .cloned()
+        .map(Value::String)
+        .collect();
+      set("container", "env", Value::Array(env));
+    }
+    if !self.container.environment.is_empty() {
+      let environment = self
+        .container
+        .environment
+        .iter()
+        .map(|(name, value)| (name.clone(), Value::String(value.clone())))
+        .collect();
+      set("container", "environment", Value::Table(environment));
+    }
+    if let Some(concurrency) = self.host.concurrency {
+      let concurrency = i64::try_from(concurrency).expect("read from TOML, so it fits an i64");
+      set("host", "concurrency", Value::Integer(concurrency));
+    }
+    if let Some(percent) = self.watchdog.host_open_files_percent {
+      set("watchdog", "host_open_files_percent", Value::Integer(percent.into()));
+    }
+
+    defaults
+  }
+
+  /// What this config adds to every manifest, whatever the manifest at `path` sets. A socket the
+  /// manifest declares differently under the same name, or at the same target, is refused.
+  fn extend(&self, manifest: &mut Manifest, path: &Path) -> Result<(), ManifestError> {
+    manifest.host.clipboard |= self.host.clipboard;
+
+    for &port in &self.host.ports {
+      if !manifest.host.ports.contains(&port) {
+        manifest.host.ports.push(port);
+      }
+    }
+
+    for (name, socket) in &self.host.sockets {
+      if manifest.host.sockets.get(name) == Some(socket) {
+        continue;
+      }
+
+      let target = socket.target(name);
+      if let Some(theirs) = manifest
+        .host
+        .sockets
+        .iter()
+        .find_map(|(theirs, other)| (theirs == name || other.target(theirs) == target).then_some(theirs))
+      {
+        return Err(ManifestError::SocketConflict {
+          path: path.to_path_buf(),
+          socket: theirs.clone(),
+          global: name.clone(),
+        });
+      }
+
+      manifest.host.sockets.insert(name.clone(), socket.clone());
+    }
+
+    Ok(())
+  }
 }
 
 #[derive(Debug, Default, Deserialize, Serialize)]
@@ -224,10 +343,34 @@ pub struct UserClaudeConfig {
   pub shared: Vec<String>,
 }
 
+/// Under the manifests' own: they add to `env`, and set `environment` variable by variable.
+#[derive(Debug, Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct UserContainerConfig {
+  #[serde(deserialize_with = "ContainerConfig::deserialize_env")]
+  pub env: Vec<String>,
+  #[serde(deserialize_with = "ContainerConfig::deserialize_environment")]
+  pub environment: BTreeMap<String, String>,
+}
+
 #[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct UserHostConfig {
   pub clipboard: bool,
+  /// A default; the manifest's wins.
+  pub concurrency: Option<usize>,
+  /// Forwarded in every session, beside the manifest's.
+  pub ports: Vec<u16>,
+  /// Relayed in every session, beside the manifest's.
+  #[serde(deserialize_with = "HostConfig::deserialize_sockets")]
+  pub sockets: BTreeMap<String, HostSocket>,
+}
+
+#[derive(Debug, Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct UserWatchdogConfig {
+  /// A default; the manifest's wins.
+  pub host_open_files_percent: Option<Percent>,
 }
 
 pub(crate) fn local_path(manifest_path: &Path) -> PathBuf {
@@ -1214,13 +1357,13 @@ roots = ["~/elsewhere"]
     assert_eq!(loaded.container.cpus, 8);
     assert_eq!(
       loaded.container.env,
-      ["OTHER_TOKEN"],
-      "a list is replaced, not extended"
+      ["ANTHROPIC_API_KEY", "GITHUB_TOKEN", "OTHER_TOKEN"],
+      "env gathers every file's names"
     );
     assert_eq!(loaded.container.memory, Size::gibibytes(8));
     assert_eq!(loaded.container.setup, ["./bin/setup"]);
     assert!(loaded.host.clipboard);
-    assert_eq!(loaded.image.packages, ["ripgrep"]);
+    assert_eq!(loaded.image.packages, ["ripgrep"], "a list is replaced, not extended");
     assert_eq!(loaded.image.run_as_root, ["install -d -o claude /opt/vendor"]);
     assert_eq!(loaded.project.image, "mine:latest");
     assert_eq!(loaded.project.name.as_deref(), Some("compostbin"));
@@ -1544,7 +1687,167 @@ roots = ["~/elsewhere"]
   fn user_config_refuses_project_settings() {
     assert!(toml::from_str::<UserConfig>("[container]\ncpus = 8\n").is_err());
     assert!(toml::from_str::<UserConfig>("[claude]\nhome = \"~/home\"\n").is_err());
-    assert!(toml::from_str::<UserConfig>("[host]\nports = [7001]\n").is_err());
+    assert!(toml::from_str::<UserConfig>("[host.commands.test]\nargv = [\"true\"]\n").is_err());
+  }
+
+  #[test]
+  fn user_config_refuses_a_variable_compostbin_sets() {
+    assert!(toml::from_str::<UserConfig>("[container]\nenv = [\"IS_SANDBOX\"]\n").is_err());
+    assert!(toml::from_str::<UserConfig>("[container.environment]\nIS_SANDBOX = \"0\"\n").is_err());
+  }
+
+  #[test]
+  fn env_gathers_the_user_configs_and_every_manifests_names() {
+    let (_temp, path) = shared_and_local(
+      "[container]\nenv = [\"SHARED\", \"USER\"]\n",
+      "[container]\nenv = [\"LOCAL\"]\n",
+    );
+
+    let loaded =
+      Manifest::load_with(&path, &user_config("[container]\nenv = [\"USER\"]\n")).expect("load should succeed");
+
+    assert_eq!(loaded.container.env, ["USER", "SHARED", "LOCAL"]);
+  }
+
+  #[test]
+  fn each_variable_takes_the_value_of_the_last_file_naming_it() {
+    let (_temp, path) = shared_and_local(
+      "[container]\nenv = [\"PASSED\"]\n\n[container.environment]\nSHARED = \"shared\"\nLOCAL = \"shared\"\n",
+      "[container.environment]\nLOCAL = \"local\"\n",
+    );
+    let user = user_config("[container.environment]\nUSER = \"user\"\nSHARED = \"user\"\nPASSED = \"user\"\n");
+
+    let loaded = Manifest::load_with(&path, &user).expect("load should succeed");
+
+    assert_eq!(
+      loaded.container.environment,
+      [
+        ("LOCAL".to_string(), "local".to_string()),
+        ("SHARED".to_string(), "shared".to_string()),
+        ("USER".to_string(), "user".to_string()),
+      ]
+      .into(),
+      "`PASSED` comes from the host, as the manifest passes it through"
+    );
+    assert_eq!(loaded.container.env, ["PASSED"]);
+  }
+
+  #[test]
+  fn a_local_pass_through_wins_over_a_shared_value() {
+    let (_temp, path) = shared_and_local(
+      "[container.environment]\nMODE = \"shared\"\n",
+      "[container]\nenv = [\"MODE\"]\n",
+    );
+
+    let loaded = Manifest::load(&path).expect("load should succeed");
+
+    assert!(loaded.container.environment.is_empty());
+    assert_eq!(loaded.container.env, ["MODE"]);
+  }
+
+  fn user_config(text: &str) -> UserConfig {
+    toml::from_str(text).expect("config should parse")
+  }
+
+  const USER_DEFAULTS: &str = "[host]\nconcurrency = 2\n\n[watchdog]\nhost_open_files_percent = 90\n";
+
+  #[test]
+  fn user_config_sets_defaults_a_manifest_leaves_out() {
+    let (_temp, path) = shared_and_local("", "");
+
+    let loaded = Manifest::load_with(&path, &user_config(USER_DEFAULTS)).expect("load should succeed");
+
+    assert_eq!(loaded.host.concurrency, 2);
+    assert_eq!(loaded.watchdog.host_open_files_percent, Percent(90));
+  }
+
+  #[test]
+  fn a_manifest_overrides_the_user_configs_defaults() {
+    let (_temp, path) = shared_and_local(
+      "[watchdog]\nhost_open_files_percent = 75\n",
+      "[host]\nconcurrency = 4\n",
+    );
+
+    let loaded = Manifest::load_with(&path, &user_config(USER_DEFAULTS)).expect("load should succeed");
+
+    assert_eq!(loaded.host.concurrency, 4, "the local manifest wins");
+    assert_eq!(
+      loaded.watchdog.host_open_files_percent, DEFAULT_WATCHDOG_HOST_OPEN_FILES_PERCENT,
+      "a manifest that sets the built-in default still wins"
+    );
+  }
+
+  #[test]
+  fn user_config_ports_join_the_manifests() {
+    let (_temp, path) = shared_and_local("[host]\nports = [7002, 7003]\n", "");
+
+    let loaded =
+      Manifest::load_with(&path, &user_config("[host]\nports = [7001, 7002]\n")).expect("load should succeed");
+
+    assert_eq!(loaded.host.ports, [7002, 7003, 7001]);
+  }
+
+  #[test]
+  fn a_parsed_profile_takes_the_user_config_too() {
+    let (_temp, path) = shared_and_local("[host]\nconcurrency = 4\n", "");
+    let user = user_config("[host]\nconcurrency = 2\nports = [7001]\n\n[watchdog]\nhost_open_files_percent = 90\n");
+
+    let parsed = Manifest::parse(&path, &user).expect("parse should succeed");
+
+    assert_eq!(parsed.host.concurrency, 4);
+    assert_eq!(parsed.host.ports, [7001]);
+    assert_eq!(parsed.watchdog.host_open_files_percent, Percent(90));
+  }
+
+  const USER_SOCKET: &str = "[host.sockets.astaroth]\nsource = \"~/astaroth.sock\"\n";
+
+  fn load_with_user_socket(shared: &str, local: &str) -> Result<Manifest, ManifestError> {
+    let (_temp, path) = shared_and_local(shared, local);
+    Manifest::load_with(&path, &user_config(USER_SOCKET))
+  }
+
+  #[test]
+  fn user_config_sockets_join_the_manifests() {
+    let loaded = load_with_user_socket(SOCKET_MANIFEST, "").expect("load should succeed");
+
+    assert_eq!(loaded.host.sockets.keys().collect::<Vec<_>>(), ["astaroth", "mcp"]);
+    assert_eq!(loaded.host.sockets["astaroth"], HostSocket::new("~/astaroth.sock"));
+  }
+
+  #[test]
+  fn a_manifest_may_declare_the_user_configs_socket_as_it_is() {
+    let loaded = load_with_user_socket(USER_SOCKET, "").expect("the same socket is no conflict");
+
+    assert_eq!(loaded.host.sockets.len(), 1);
+  }
+
+  #[test]
+  fn refuses_a_socket_the_user_config_declares_differently() {
+    let error = load_with_user_socket("", "[host.sockets.astaroth]\nsource = \"~/other.sock\"\n")
+      .expect_err("two sockets by one name should be refused")
+      .to_string();
+
+    assert!(error.contains("socket `astaroth` differs"), "{error}");
+  }
+
+  #[test]
+  fn refuses_a_socket_at_the_user_configs_target() {
+    let error = load_with_user_socket(
+      "[host.sockets.other]\nsource = \"~/other.sock\"\ntarget = \"/run/compostbin/sockets/astaroth\"\n",
+      "",
+    )
+    .expect_err("two sockets at one target should be refused")
+    .to_string();
+
+    assert!(
+      error.contains("socket `other` shares its target with socket `astaroth`"),
+      "{error}"
+    );
+  }
+
+  #[test]
+  fn user_config_refuses_a_socket_unfit_for_a_file_name() {
+    assert!(toml::from_str::<UserConfig>("[host.sockets.\".hidden\"]\nsource = \"/a.sock\"\n").is_err());
   }
 
   #[test]
