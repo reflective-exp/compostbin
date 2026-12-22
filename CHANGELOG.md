@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.34.0
+
 - The global config file, `~/.config/compostbin/config.toml`, now supports more
   settings:
   - `[host] concurrency` and `[watchdog] host_open_files_percent` set defaults
