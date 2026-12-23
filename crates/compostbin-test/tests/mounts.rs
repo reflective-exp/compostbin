@@ -154,6 +154,67 @@ roots = ["{}"]
 }
 
 #[test]
+fn an_excluded_path_is_private_to_the_guest() {
+  let project = Project::new("cbt-exclude");
+  project.write("node_modules/host-package/index.js", "from the host\n");
+  project.write("packages/a/node_modules/nested/index.js", "from the host\n");
+  project.write(".env", "SECRET=1\n");
+  project.manifest("[workspace]\nexclude = [\"**/node_modules\", \".env\"]\n");
+
+  assert_eq!(
+    project.guest_output("ls -A node_modules packages/a/node_modules && wc -c < .env"),
+    "node_modules:\n\npackages/a/node_modules:\n0",
+    "excluded files and directories are initially empty"
+  );
+  assert_eq!(
+    project.guest_output(
+      "mkdir node_modules/guest-package \
+       && echo guest | tee node_modules/guest-package/index.js .env \
+       && stat -f -c %T node_modules",
+    ),
+    "guest\next2/ext3",
+    "they are writable by the session's user and backed by ext4, not tmpfs"
+  );
+  assert_eq!(project.read(".env"), "SECRET=1\n");
+  assert!(!project.dir().join("node_modules/guest-package").exists());
+  assert_eq!(project.read("node_modules/host-package/index.js"), "from the host\n");
+}
+
+#[test]
+fn an_excluded_path_in_a_readonly_mount_is_readonly() {
+  let project = Project::new("cbt-exclude-readonly");
+  let library = project.sibling("library", &[("kept", "read me\n")]);
+  std::fs::create_dir(library.join("target")).expect("create target");
+  std::fs::write(library.join("target/built"), "on the host\n").expect("write into target");
+  project.manifest(&format!(
+    r#"
+[workspace]
+exclude = ["target"]
+
+[[paths]]
+readonly = true
+source = "{}"
+"#,
+    library.display()
+  ));
+
+  assert_eq!(
+    project.guest_output("cat /workspace/library/kept && ls -A /workspace/library/target"),
+    "read me",
+    "the excluded directory is empty"
+  );
+
+  let refused = project.guest("touch /workspace/library/target/new");
+
+  assert!(!refused.status.success(), "an excluded path must refuse a write");
+  assert!(
+    stderr(&refused).contains("Read-only file system"),
+    "the guest should be told why: {}",
+    stderr(&refused)
+  );
+}
+
+#[test]
 fn claude_home_outlives_the_container() {
   let project = Project::new("cbt-claude-home");
 

@@ -158,7 +158,8 @@ holding credentials.
 ### ls
 
 `compostbin ls` lists each mounted host path, its guest location, and its source:
-the project directory, a workspace root, a `[[paths]]` entry, or a local one.
+the project directory, a workspace root, a `[[paths]]` entry, or a local one. It
+also lists the paths excluded by `[workspace] exclude`.
 
 ### clean
 

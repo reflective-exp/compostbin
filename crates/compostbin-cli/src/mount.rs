@@ -42,7 +42,9 @@ pub fn add(
 }
 
 pub fn ls(session: &Session) -> Result<i32, Box<dyn Error>> {
-  for entry in session.workspace().entries() {
+  let workspace = session.workspace();
+
+  for entry in workspace.entries() {
     let readonly = if entry.readonly { ", readonly" } else { "" };
     println!(
       "{} -> {} ({}{readonly})",
@@ -50,6 +52,10 @@ pub fn ls(session: &Session) -> Result<i32, Box<dyn Error>> {
       entry.guest.display(),
       entry.origin
     );
+  }
+
+  for excluded in workspace.excluded() {
+    println!("{} -> {} (excluded)", excluded.host.display(), excluded.guest.display());
   }
 
   println!(

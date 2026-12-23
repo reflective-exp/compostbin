@@ -88,7 +88,10 @@ pub fn live_mounts(session: &Session, running: bool) -> Check {
     Err(error) => return check("container mounts", Status::Warn, error.to_string()),
   };
 
-  let drift = record.drift(&session.mounts(), &session.manifest.host);
+  let mut drift = record
+    .drift(&session.mounts(), &session.manifest.host)
+    .lines();
+  drift.extend(record.exclusion_drift(&session.exclusions()));
 
   if drift.is_empty() {
     return check(
@@ -102,9 +105,9 @@ pub fn live_mounts(session: &Session, running: bool) -> Check {
     "container mounts",
     Status::Warn,
     format!(
-      "{name} was started before the manifest changed; mounts cannot be added to a running container, so exit it and `compostbin run` again"
+      "{name} was started with different mounts; they cannot change in a running container, so exit it and `compostbin run` again"
     ),
-    drift.lines(),
+    drift,
   )
 }
 

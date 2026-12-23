@@ -252,6 +252,24 @@ impl fmt::Display for InvalidSocketMode {
 
 impl Error for InvalidSocketMode {}
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InvalidExclude {
+  pub(crate) pattern: String,
+  pub(crate) reason: &'static str,
+}
+
+impl fmt::Display for InvalidExclude {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    write!(
+      formatter,
+      "invalid exclude pattern \"{}\": {}",
+      self.pattern, self.reason
+    )
+  }
+}
+
+impl Error for InvalidExclude {}
+
 #[derive(Debug)]
 pub struct PathError {
   path: PathBuf,

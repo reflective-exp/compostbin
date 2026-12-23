@@ -8,6 +8,7 @@ mod nat;
 mod oci;
 mod progress;
 mod provision;
+mod scratch;
 mod snapshots;
 mod spec;
 mod stdio;
@@ -290,12 +291,18 @@ impl FrameworkMachine {
       .and_then(|_| sweep::claim(&directory))
       .map_err(|error| EngineError::failed(format!("boot {}", spec.name), error))?;
 
-    let rootfs = Unpacked::at(self.store.unpacked()).rootfs(
-      &image,
-      &platform,
-      spec.resources.disk_in_bytes,
-      &directory.join("rootfs.ext4"),
-    )?;
+    let rootfs_path = directory.join("rootfs.ext4");
+    let rootfs =
+      Unpacked::at(self.store.unpacked()).rootfs(&image, &platform, spec.resources.disk_in_bytes, &rootfs_path)?;
+
+    let excluded = if spec.exclusions.is_empty() {
+      Vec::new()
+    } else {
+      let disk = directory.join("excluded.ext4");
+      let owner = scratch::Owner::find(&rootfs_path, &seed.user.username)?;
+      scratch::format(&disk, &spec.exclusions, owner, spec.resources.disk_in_bytes)?;
+      scratch::mounts(&spec.name, &disk, &spec.exclusions)
+    };
 
     // The manager has no `Network`; interfaces are configured by `spec` on Virtualization's NAT.
     let options = CreateWithRootfsOptions {
@@ -304,7 +311,7 @@ impl FrameworkMachine {
       ..Default::default()
     };
     let container = manager
-      .create_with_rootfs(&spec.name, &image, rootfs, options, spec::configure(spec))
+      .create_with_rootfs(&spec.name, &image, rootfs, options, spec::configure(spec, excluded))
       .block_on()?;
 
     container.create().block_on()?;

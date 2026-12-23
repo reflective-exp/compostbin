@@ -43,6 +43,9 @@ source = "~/.astaroth/mcp.sock"
 
 [watchdog]
 host_open_files_percent = 90
+
+[workspace]
+exclude = ["**/node_modules"]
 ```
 
 - `keychain` (`false`): copies the Claude Code login between the host's login
@@ -69,6 +72,9 @@ host_open_files_percent = 90
 - `host_open_files_percent` (`75`): the default for the project's
   `[watchdog] host_open_files_percent`. See
   [`[watchdog]`](container.md#watchdog).
+- `exclude` (`[]`): prepended to the project's `[workspace] exclude`, which can
+  re-include a path with a `!` pattern. See
+  [Excluding paths](mounts.md#excluding-paths).
 
 Anything `settings.json` refers to by path must be reachable in the guest: the
 session's Claude home is `~/.claude` there too, but an absolute host path such

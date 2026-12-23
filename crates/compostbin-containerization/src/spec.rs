@@ -51,8 +51,10 @@ fn sysctl() -> [(String, String); 4] {
   ]
 }
 
+/// `excluded` are the mounts `scratch::mounts` returns for the spec's exclusions.
 pub fn configure(
   spec: &RunSpec,
+  excluded: Vec<Mount>,
 ) -> impl FnOnce(&mut linux_container::Configuration) -> Result<(), containerization_framework::Error> + Send + 'static
 {
   let name = spec.name.clone();
@@ -65,6 +67,7 @@ pub fn configure(
     .mounts
     .iter()
     .map(|mount| share(&mount.source, mount.target.display().to_string(), mount.readonly))
+    .chain(excluded)
     .collect();
 
   move |configuration: &mut linux_container::Configuration| {
@@ -138,6 +141,7 @@ mod tests {
         name: "IS_SANDBOX".to_string(),
         value: "1".to_string(),
       }],
+      exclusions: vec![],
       image: "compostbin/base:latest".to_string(),
       mounts: vec![SessionMount {
         readonly: true,
@@ -160,7 +164,7 @@ mod tests {
     configuration.process.environment_variables = vec!["PATH=/usr/bin".to_string()];
     configuration.process.user = super::super::build::user(Some("claude"));
 
-    configure(spec)(&mut configuration).unwrap();
+    configure(spec, Vec::new())(&mut configuration).unwrap();
 
     configuration
   }

@@ -40,6 +40,7 @@ pub fn briefing(manifest: &Manifest, config: &str) -> String {
      with no project toolchain installed: only the host paths mounted under /workspace \
      are visible, and edits to them land directly on the host.\n\n",
   );
+  text.push_str(&exclusions(manifest));
 
   if !manifest.host.has_commands() {
     text.push_str(&format!(
@@ -101,6 +102,28 @@ pub fn briefing(manifest: &Manifest, config: &str) -> String {
   text.push_str(&sockets(manifest, config));
 
   text
+}
+
+fn exclusions(manifest: &Manifest) -> String {
+  let patterns: Vec<String> = manifest
+    .workspace
+    .exclude
+    .iter()
+    .map(ToString::to_string)
+    .collect();
+
+  if patterns.is_empty() {
+    return String::new();
+  }
+
+  format!(
+    "Paths that matched these [workspace] exclude patterns when the container was created are \
+     not shared with the host: {}. An empty file or directory is mounted over each one. It is \
+     writable unless the mount that contains it is read-only, and its contents are discarded \
+     when the container exits. Git reports tracked files there as deleted or modified; do not \
+     commit those changes.\n\n",
+    patterns.join(", ")
+  )
 }
 
 fn ports(manifest: &Manifest, config: &str) -> String {
@@ -171,6 +194,15 @@ mod tests {
        [host.commands.test-one]\nargv = [\"cargo\", \"nextest\", \"run\"]\narguments = true\ntty = true\n",
     )
     .expect("manifest should parse")
+  }
+
+  #[test]
+  fn lists_the_exclude_patterns() {
+    let excluding: Manifest =
+      toml::from_str("[workspace]\nexclude = [\"**/node_modules\", \".env\"]\n").expect("manifest should parse");
+
+    assert!(briefing(&excluding, MANIFEST_RELATIVE_PATH).contains("**/node_modules, .env"));
+    assert!(!briefing(&manifest_with_commands(), MANIFEST_RELATIVE_PATH).contains("exclude"));
   }
 
   #[test]

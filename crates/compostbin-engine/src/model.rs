@@ -120,11 +120,20 @@ impl fmt::Display for Mount {
   }
 }
 
+/// A guest path hidden by bind-mounting an empty file or directory over it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Exclusion {
+  pub directory: bool,
+  pub readonly: bool,
+  pub target: PathBuf,
+}
+
 /// `mounts` are applied in order, which matters for nested paths.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RunSpec {
   pub arguments: Vec<String>,
   pub env: Vec<EnvVar>,
+  pub exclusions: Vec<Exclusion>,
   pub image: String,
   pub mounts: Vec<Mount>,
   pub name: String,

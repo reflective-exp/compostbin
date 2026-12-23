@@ -1,6 +1,9 @@
 pub mod danger;
+pub mod exclude;
 pub mod paths;
 
+use crate::workspace::exclude::{Base, ExcludePattern};
+use std::borrow::Cow;
 use std::collections::{BTreeSet, VecDeque};
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -54,13 +57,135 @@ pub struct Escapes {
   pub exhausted: bool,
 }
 
+/// A path inside a mounted tree that is hidden from the guest.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Excluded {
+  pub directory: bool,
+  pub guest: PathBuf,
+  pub host: PathBuf,
+  /// Inherited from the entry that contains it.
+  pub readonly: bool,
+}
+
+/// The `[workspace] exclude` patterns and the directories they are relative to, besides the entries.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+struct Exclude {
+  home: PathBuf,
+  patterns: Vec<ExcludePattern>,
+  /// Not an entry when a root contains it.
+  project_dir: PathBuf,
+}
+
 /// Each entry is a separate bind mount, because a symlink out of a mounted tree dangles in the container.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Workspace {
   entries: Vec<Entry>,
+  exclude: Exclude,
 }
 
 impl Workspace {
+  pub fn exclude(&mut self, patterns: &[ExcludePattern], project_dir: &Path, home: &Path) {
+    self.exclude = Exclude {
+      home: home.to_path_buf(),
+      patterns: patterns.to_vec(),
+      project_dir: project_dir.to_path_buf(),
+    };
+  }
+
+  /// Sorted by guest path. Does not descend into excluded directories, and skips symlinks.
+  pub fn excluded(&self) -> Vec<Excluded> {
+    let mut found = Vec::new();
+
+    for entry in &self.entries {
+      let mut pending = vec![entry.host.clone()];
+
+      while let Some(directory) = pending.pop() {
+        if !self.may_exclude_under(&directory) {
+          continue;
+        }
+        let Ok(children) = std::fs::read_dir(&directory) else {
+          continue;
+        };
+
+        for child in children.flatten() {
+          let host = child.path();
+          let Ok(kind) = child.file_type() else { continue };
+
+          if kind.is_symlink() {
+            continue;
+          }
+
+          if self.excludes(&host) {
+            let relative = host
+              .strip_prefix(&entry.host)
+              .expect("the walk stays under the entry");
+            found.push(Excluded {
+              directory: kind.is_dir(),
+              guest: entry.guest.join(relative),
+              host,
+              readonly: entry.readonly,
+            });
+          } else if kind.is_dir() {
+            pending.push(host);
+          }
+        }
+      }
+    }
+
+    found.sort_by(|left, right| left.guest.cmp(&right.guest));
+    found.dedup_by(|left, right| left.guest == right.guest);
+    found
+  }
+
+  fn excludes(&self, host: &Path) -> bool {
+    self
+      .exclude
+      .patterns
+      .iter()
+      .rev()
+      .find(|pattern| {
+        self
+          .names_from(pattern.base, host)
+          .iter()
+          .any(|names| exclude::matches(&pattern.segments, names))
+      })
+      .is_some_and(|pattern| !pattern.negated)
+  }
+
+  fn may_exclude_under(&self, directory: &Path) -> bool {
+    self
+      .exclude
+      .patterns
+      .iter()
+      .filter(|pattern| !pattern.negated)
+      .any(|pattern| {
+        self
+          .names_from(pattern.base, directory)
+          .iter()
+          .any(|names| exclude::may_match_under(&pattern.segments, names))
+      })
+  }
+
+  /// The components of `host` relative to each `base` directory that contains it.
+  fn names_from<'a>(&self, base: Base, host: &'a Path) -> Vec<Vec<Cow<'a, str>>> {
+    let bases: Vec<&Path> = match base {
+      Base::Home => vec![&self.exclude.home],
+      Base::Root => vec![Path::new("/")],
+      Base::Tree => self
+        .entries
+        .iter()
+        .map(|entry| entry.host.as_path())
+        .chain([self.exclude.project_dir.as_path()])
+        .collect(),
+    };
+
+    bases
+      .into_iter()
+      .filter_map(|base| host.strip_prefix(base).ok())
+      .map(|relative| relative.iter().map(|name| name.to_string_lossy()).collect())
+      .collect()
+  }
+
   pub fn push(&mut self, host: impl Into<PathBuf>, target: Option<PathBuf>, origin: Origin, readonly: bool) {
     let host = host.into();
     let guest = match target {
@@ -118,7 +243,7 @@ impl Workspace {
           continue;
         }
 
-        if kind.is_dir() {
+        if kind.is_dir() && !self.excludes(&path) {
           pending.push_back(path);
         }
       }
@@ -269,6 +394,147 @@ mod tests {
         target: root.join("elsewhere"),
       }]
     );
+  }
+
+  fn patterns(raw: &[&str]) -> Vec<ExcludePattern> {
+    raw
+      .iter()
+      .map(|raw| ExcludePattern::try_from(raw.to_string()).expect("the pattern should parse"))
+      .collect()
+  }
+
+  fn excluded_guests(workspace: &Workspace) -> Vec<String> {
+    workspace
+      .excluded()
+      .iter()
+      .map(|excluded| excluded.guest.display().to_string())
+      .collect()
+  }
+
+  #[test]
+  fn excludes_files_and_directories_without_descending_into_them() {
+    let (_temp, root) = temp_root();
+    let project = root.join("project");
+    std::fs::create_dir_all(project.join("node_modules/a/node_modules")).expect("create node_modules");
+    std::fs::create_dir_all(project.join("packages/b/node_modules")).expect("create a nested one");
+    std::fs::write(project.join(".env"), "SECRET=1").expect("write .env");
+
+    let mut workspace = Workspace::default();
+    workspace.push(&project, None, Origin::Project, false);
+    workspace.exclude(&patterns(&["**/node_modules", ".env"]), &project, &root);
+
+    let excluded = |directory, path: &str| Excluded {
+      directory,
+      guest: Path::new("/workspace/project").join(path),
+      host: project.join(path),
+      readonly: false,
+    };
+    assert_eq!(
+      workspace.excluded(),
+      [
+        excluded(false, ".env"),
+        excluded(true, "node_modules"),
+        excluded(true, "packages/b/node_modules"),
+      ]
+    );
+  }
+
+  #[test]
+  fn the_last_matching_pattern_takes_precedence() {
+    let (_temp, root) = temp_root();
+    let project = root.join("project");
+    for name in ["dist-a", "dist-b"] {
+      std::fs::create_dir_all(project.join(name)).expect("create dist");
+    }
+
+    let mut workspace = Workspace::default();
+    workspace.push(&project, None, Origin::Project, false);
+    workspace.exclude(&patterns(&["dist-*", "!dist-b"]), &project, &root);
+    assert_eq!(excluded_guests(&workspace), ["/workspace/project/dist-a"]);
+
+    workspace.exclude(&patterns(&["!dist-b", "dist-*"]), &project, &root);
+    assert_eq!(
+      excluded_guests(&workspace),
+      ["/workspace/project/dist-a", "/workspace/project/dist-b"]
+    );
+  }
+
+  #[test]
+  fn patterns_are_relative_to_each_mount_the_project_or_the_home() {
+    let (_temp, root) = temp_root();
+    for path in ["work/api/target", "work/web/target", "work/client", "libfoo/target"] {
+      std::fs::create_dir_all(root.join(path)).expect("create directory");
+    }
+
+    let mut workspace = Workspace::default();
+    workspace.push(root.join("work"), None, Origin::Root, false);
+    workspace.push(root.join("libfoo"), None, Origin::Explicit, true);
+    workspace.exclude(&patterns(&["target", "~/work/client"]), &root.join("work/api"), &root);
+
+    assert_eq!(
+      excluded_guests(&workspace),
+      [
+        "/workspace/libfoo/target",
+        "/workspace/work/api/target",
+        "/workspace/work/client",
+      ],
+      "`work/web` is neither a mount nor the project directory"
+    );
+  }
+
+  #[test]
+  fn an_excluded_path_inherits_readonly_from_its_mount() {
+    let (_temp, root) = temp_root();
+    for path in ["project/target", "libfoo/target"] {
+      std::fs::create_dir_all(root.join(path)).expect("create directory");
+    }
+
+    let mut workspace = Workspace::default();
+    workspace.push(root.join("project"), None, Origin::Project, false);
+    workspace.push(root.join("libfoo"), None, Origin::Explicit, true);
+    workspace.exclude(&patterns(&["target"]), &root.join("project"), &root);
+
+    let modes: Vec<(String, bool)> = workspace
+      .excluded()
+      .iter()
+      .map(|excluded| (excluded.guest.display().to_string(), excluded.readonly))
+      .collect();
+    assert_eq!(
+      modes,
+      [
+        ("/workspace/libfoo/target".to_string(), true),
+        ("/workspace/project/target".to_string(), false),
+      ]
+    );
+  }
+
+  #[test]
+  fn does_not_exclude_a_matching_symlink() {
+    let (_temp, root) = temp_root();
+    let project = root.join("project");
+    std::fs::create_dir_all(project.join("real")).expect("create real");
+    std::os::unix::fs::symlink("real", project.join("node_modules")).expect("create symlink");
+
+    let mut workspace = Workspace::default();
+    workspace.push(&project, None, Origin::Project, false);
+    workspace.exclude(&patterns(&["node_modules"]), &project, &root);
+
+    assert_eq!(workspace.excluded(), [], "a mount over the link would hide its target");
+  }
+
+  #[test]
+  fn an_excluded_directory_has_no_escaping_symlinks() {
+    let (_temp, root) = temp_root();
+    let project = root.join("project");
+    std::fs::create_dir_all(project.join("node_modules")).expect("create node_modules");
+    std::fs::create_dir(root.join("elsewhere")).expect("create elsewhere");
+    std::os::unix::fs::symlink(root.join("elsewhere"), project.join("node_modules/linked")).expect("create symlink");
+
+    let mut workspace = Workspace::default();
+    workspace.push(&project, None, Origin::Project, false);
+    workspace.exclude(&patterns(&["node_modules"]), &project, &root);
+
+    assert_eq!(workspace.escaping_symlinks(usize::MAX), Escapes::default());
   }
 
   #[test]

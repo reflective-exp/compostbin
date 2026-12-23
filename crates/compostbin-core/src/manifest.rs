@@ -1,4 +1,5 @@
 use crate::error::{At, InvalidPercent, InvalidSize, InvalidSocketMode, ManifestError};
+use crate::workspace::exclude::ExcludePattern;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize, Serializer};
 use std::collections::{BTreeMap, BTreeSet};
@@ -55,8 +56,8 @@ impl Manifest {
   }
 
   /// Includes the local manifest beside it, if any. Each key it sets replaces the shared one,
-  /// tables merging key by key down to a whole host command, and its `[container] env` and
-  /// `[[paths]]` are added. Either file may be absent.
+  /// tables merging key by key down to a whole host command, and its `[container] env`,
+  /// `[workspace] exclude` and `[[paths]]` are added. Either file may be absent.
   pub fn load(path: &Path) -> Result<Self, ManifestError> {
     Self::load_with(path, &UserConfig::default())
   }
@@ -136,6 +137,8 @@ const SOURCE_KEY: &str = "source";
 const CONTAINER: &[&str] = &["container"];
 /// Gathers every file's names, where other lists take the last file's.
 const ENV: &[&str] = &["container", "env"];
+/// Concatenated without removing duplicates, because the last matching pattern takes precedence.
+const EXCLUDE: &[&str] = &["workspace", "exclude"];
 
 fn overlay(shared: &mut Table, local: Table, at: &[&str]) {
   // A variable `local` passes through no longer takes the value `shared` gave it.
@@ -160,6 +163,7 @@ fn overlay(shared: &mut Table, local: Table, at: &[&str]) {
           }
         }
       }
+      (Some(Value::Array(base)), Value::Array(over)) if nested == EXCLUDE => base.extend(over),
       (_, value) => {
         shared.insert(key.clone(), value);
       }
@@ -254,6 +258,7 @@ pub struct UserConfig {
   pub container: UserContainerConfig,
   pub host: UserHostConfig,
   pub watchdog: UserWatchdogConfig,
+  pub workspace: UserWorkspaceConfig,
 }
 
 impl UserConfig {
@@ -294,6 +299,16 @@ impl UserConfig {
     }
     if let Some(percent) = self.watchdog.host_open_files_percent {
       set("watchdog", "host_open_files_percent", Value::Integer(percent.into()));
+    }
+    if !self.workspace.exclude.is_empty() {
+      let exclude = self
+        .workspace
+        .exclude
+        .iter()
+        .cloned()
+        .map(|pattern| Value::String(pattern.into()))
+        .collect();
+      set("workspace", "exclude", Value::Array(exclude));
     }
 
     defaults
@@ -373,6 +388,13 @@ pub struct UserWatchdogConfig {
   pub host_open_files_percent: Option<Percent>,
 }
 
+#[derive(Debug, Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct UserWorkspaceConfig {
+  /// Prepended to the manifest's, which can negate them.
+  pub exclude: Vec<ExcludePattern>,
+}
+
 pub(crate) fn local_path(manifest_path: &Path) -> PathBuf {
   manifest_path.with_extension("local.toml")
 }
@@ -399,7 +421,7 @@ impl ClaudeConfig {
 pub struct ContainerConfig {
   #[serde(skip_serializing_if = "ContainerConfig::is_default_cpus")]
   pub cpus: u32,
-  /// The rootfs's ceiling; sparse, so it costs only what is written.
+  /// The capacity of the rootfs and, separately, of the disk for excluded paths. Both are sparse.
   #[serde(skip_serializing_if = "ContainerConfig::is_default_disk")]
   pub disk: Size,
   #[serde(
@@ -908,12 +930,16 @@ impl WatchdogConfig {
 #[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct WorkspaceConfig {
+  /// Mounted paths to hide from the guest. The last matching pattern takes precedence.
+  #[serde(skip_serializing_if = "Vec::is_empty")]
+  pub exclude: Vec<ExcludePattern>,
+  #[serde(skip_serializing_if = "Vec::is_empty")]
   pub roots: Vec<String>,
 }
 
 impl WorkspaceConfig {
   fn is_default(&self) -> bool {
-    self.roots.is_empty()
+    self.exclude.is_empty() && self.roots.is_empty()
   }
 }
 
@@ -978,6 +1004,7 @@ impl Manifest {
         host_open_files_percent: Percent(90),
       },
       workspace: WorkspaceConfig {
+        exclude: vec![ExcludePattern::try_from("**/node_modules".to_string()).expect("the pattern should parse")],
         roots: vec!["~/workspace".to_string()],
       },
     }
@@ -1707,6 +1734,38 @@ roots = ["~/elsewhere"]
       Manifest::load_with(&path, &user_config("[container]\nenv = [\"USER\"]\n")).expect("load should succeed");
 
     assert_eq!(loaded.container.env, ["USER", "SHARED", "LOCAL"]);
+  }
+
+  #[test]
+  fn exclude_concatenates_every_files_patterns_in_order() {
+    let (_temp, path) = shared_and_local(
+      "[workspace]\nexclude = [\"tmp\", \"**/node_modules\"]\n",
+      "[workspace]\nexclude = [\"!tmp\", \"tmp\"]\n",
+    );
+    let user = user_config("[workspace]\nexclude = [\"**/node_modules\"]\n");
+
+    let loaded = Manifest::load_with(&path, &user).expect("load should succeed");
+
+    let patterns: Vec<String> = loaded
+      .workspace
+      .exclude
+      .iter()
+      .map(ToString::to_string)
+      .collect();
+    assert_eq!(
+      patterns,
+      ["**/node_modules", "tmp", "**/node_modules", "!tmp", "tmp"],
+      "duplicates are kept, because the last matching pattern takes precedence"
+    );
+  }
+
+  #[test]
+  fn an_invalid_exclude_pattern_names_its_file() {
+    let (_temp, path) = shared_and_local("", "[workspace]\nexclude = [\"../sibling\"]\n");
+
+    let error = Manifest::load(&path).expect_err("`..` should be refused");
+
+    assert!(error.to_string().contains("compostbin.local.toml"), "{error}");
   }
 
   #[test]

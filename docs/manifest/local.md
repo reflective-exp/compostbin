@@ -21,6 +21,9 @@ source = "~/code/vendor/libfoo"
 - `[container] env`: added to the manifest's. A variable it names is passed
   through from the host even if the manifest's `[container.environment]` sets
   it.
+- `[workspace] exclude`: appended to the manifest's, so a `!` pattern here can
+  re-include a path the manifest excludes. See
+  [Excluding paths](mounts.md#excluding-paths).
 - `[host.commands.<name>]`: replaces the parent manifest's command of that name,
   without merging sub-keys.
 - `[host.sockets.<name>]`: merges key by key like any table, so it can set

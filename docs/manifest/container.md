@@ -29,7 +29,8 @@ RUST_LOG = "info"
 ```
 
 - `cpus` (`4`).
-- `disk` (`"8G"`): the root filesystem's capacity, in the same form as
+- `disk` (`"8G"`): capacity of the root filesystem and, separately, of the disk
+  that stores [excluded paths](mounts.md#excluding-paths), in the same form as
   `memory`. Sparse, so the host stores only what is written. Does not apply to
   `compostbin build`.
 - `env` (`[]`): names of host environment variables passed through. Neither

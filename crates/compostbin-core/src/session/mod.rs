@@ -165,6 +165,12 @@ impl Session {
       workspace.push(self.resolver.resolve(&entry.source), target, origin, entry.readonly);
     }
 
+    workspace.exclude(
+      &self.manifest.workspace.exclude,
+      &self.project_dir,
+      &self.resolver.resolve("~"),
+    );
+
     workspace
   }
 

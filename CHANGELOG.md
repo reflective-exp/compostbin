@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `[workspace] exclude`, a list of patterns for files and directories that
+  should not be mounted in the guest, such as `**/node_modules`. The guest sees
+  empty, writable files and directories instead; these are discarded when the
+  container exits. This config may be set in project manifests, local manifests,
+  or global config.
+
 ## v0.34.0
 
 - The global config file, `~/.config/compostbin/config.toml`, now supports more

@@ -3,7 +3,7 @@ use crate::host::{Forward, GUEST_SOCKETS_GROUP, GUEST_SPOOL_TARGET};
 use crate::image::{GUEST_PORTS_NAME, ROOT};
 use crate::session::briefing::MANAGED_SETTINGS_TARGET;
 use crate::session::{Process, Session};
-use compostbin_engine::model::{EnvVar, ExecSpec, Mount, Resources, RunSpec};
+use compostbin_engine::model::{EnvVar, Exclusion, ExecSpec, Mount, Resources, RunSpec};
 use std::borrow::Cow;
 use std::env::VarError;
 use std::path::PathBuf;
@@ -51,6 +51,20 @@ impl Session {
     });
 
     mounts
+  }
+
+  /// Traverses the mounted directories on every call.
+  pub fn exclusions(&self) -> Vec<Exclusion> {
+    self
+      .workspace()
+      .excluded()
+      .into_iter()
+      .map(|excluded| Exclusion {
+        directory: excluded.directory,
+        readonly: excluded.readonly,
+        target: excluded.guest,
+      })
+      .collect()
   }
 
   pub fn workdir(&self) -> PathBuf {
@@ -139,6 +153,7 @@ impl Session {
     Ok(RunSpec {
       arguments: self.process()?,
       env: self.inherited_env(),
+      exclusions: self.exclusions(),
       image: self.image(),
       mounts: self.mounts(),
       name: self.container_name(),
@@ -452,6 +467,7 @@ mod tests {
       RunSpec {
         arguments: KEEPALIVE_COMMAND.map(str::to_string).to_vec(),
         env: vec![EnvVar::Inherit("ANTHROPIC_API_KEY".to_string())],
+        exclusions: vec![],
         image: "compostbin/base:latest".to_string(),
         mounts: vec![
           Mount {

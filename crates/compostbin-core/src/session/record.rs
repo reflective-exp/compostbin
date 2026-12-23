@@ -1,7 +1,7 @@
 //! Written at creation because not every engine can report what a running container was created with.
 
 use crate::manifest::{HostConfig, HostSocket, TomlFile};
-use compostbin_engine::model::Mount;
+use compostbin_engine::model::{Exclusion, Mount};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -41,10 +41,19 @@ impl fmt::Display for RecordedMount {
 #[derive(Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Record {
+  /// Guest paths.
+  pub exclusions: Vec<String>,
   pub mounts: Vec<RecordedMount>,
   pub ports: Vec<u16>,
   /// As declared, before `~` is expanded.
   pub sockets: BTreeMap<String, HostSocket>,
+}
+
+fn targets(exclusions: &[Exclusion]) -> Vec<String> {
+  exclusions
+    .iter()
+    .map(|exclusion| exclusion.target.display().to_string())
+    .collect()
 }
 
 /// A socket as `doctor` names it.
@@ -62,10 +71,41 @@ impl TomlFile for Record {}
 impl Record {
   pub fn of(mounts: &[Mount], host: &HostConfig) -> Self {
     Self {
+      exclusions: Vec::new(),
       mounts: mounts.iter().map(RecordedMount::from).collect(),
       ports: host.ports.clone(),
       sockets: host.sockets.clone(),
     }
+  }
+
+  pub fn excluding(self, exclusions: &[Exclusion]) -> Self {
+    Self {
+      exclusions: targets(exclusions),
+      ..self
+    }
+  }
+
+  /// Describes each difference between the recorded exclusions and `wanted`.
+  pub fn exclusion_drift(&self, wanted: &[Exclusion]) -> Vec<String> {
+    let wanted = targets(wanted);
+    let missing = |from: &[String], of: &[String], reason: &str| -> Vec<String> {
+      of.iter()
+        .filter(|target| !from.contains(target))
+        .map(|target| format!("{target} — {reason}"))
+        .collect()
+    };
+
+    let mut lines = missing(
+      &self.exclusions,
+      &wanted,
+      "excluded since the container started, so still shared with it",
+    );
+    lines.extend(missing(
+      &wanted,
+      &self.exclusions,
+      "no longer excluded, but still hidden in the running container",
+    ));
+    lines
   }
 
   /// Mounts match by guest path, so a moved source is a change rather than a removal and an add.
@@ -399,6 +439,24 @@ mod tests {
       "`:ro` is kernel-enforced, so it is real: {drift:?}"
     );
     assert!(drift.changed[0].contains("readonly"), "{drift:?}");
+  }
+
+  #[test]
+  fn added_and_removed_exclusions_have_drifted() {
+    let exclusion = |target: &str| Exclusion {
+      directory: true,
+      readonly: false,
+      target: target.into(),
+    };
+    let started = recorded(&[]).excluding(&[exclusion("/workspace/a"), exclusion("/workspace/b")]);
+
+    assert_eq!(
+      started.exclusion_drift(&[exclusion("/workspace/b"), exclusion("/workspace/c")]),
+      [
+        "/workspace/c — excluded since the container started, so still shared with it",
+        "/workspace/a — no longer excluded, but still hidden in the running container",
+      ]
+    );
   }
 
   #[test]

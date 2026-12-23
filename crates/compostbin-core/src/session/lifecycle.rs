@@ -98,6 +98,7 @@ impl Session {
 
     machine.run(&spec)?;
     Record::of(&spec.mounts, &self.manifest.host)
+      .excluding(&spec.exclusions)
       .save(&self.mount_record())
       .map_err(SessionError::Record)?;
 
