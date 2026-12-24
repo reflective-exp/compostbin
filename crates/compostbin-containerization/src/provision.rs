@@ -1,6 +1,7 @@
 //! The kernel is not published as an OCI image, so it comes from Kata
 //! Containers' static release via `curl` and `tar`.
 
+use super::cache::Hashing;
 use super::files::{partial, settle};
 use super::note;
 use super::progress::Meter;
@@ -13,7 +14,8 @@ use containerization_framework::containerization::image::image_store::GetInitIma
 use containerization_framework::containerization::vm::SystemPlatform;
 use containerization_framework::containerization_error::Code;
 use containerization_framework::task::BlockOn;
-use containerization_framework::versions::{INIT_IMAGE, KERNEL_ARCHIVE_URL, KERNEL_IN_ARCHIVE};
+use containerization_framework::versions::{INIT_IMAGE, KERNEL_ARCHIVE_SHA256, KERNEL_ARCHIVE_URL, KERNEL_IN_ARCHIVE};
+use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -114,6 +116,7 @@ fn fetch_kernel(scratch: &Path) -> Result<PathBuf, EngineError> {
       .arg(&archive)
       .arg(KERNEL_ARCHIVE_URL),
   )?;
+  verify(&archive)?;
 
   let link = Path::new(KERNEL_IN_ARCHIVE);
   let kernels = link.parent().expect("the kernel is in a directory");
@@ -140,6 +143,27 @@ fn fetch_kernel(scratch: &Path) -> Result<PathBuf, EngineError> {
         format!("{KERNEL_ARCHIVE_URL} holds no {KERNEL_IN_ARCHIVE}"),
       )
     })
+}
+
+fn verify(archive: &Path) -> Result<(), EngineError> {
+  let failed = |error: std::io::Error| EngineError::failed("verify the kernel archive", error);
+  let mut file = std::fs::File::open(archive).map_err(failed)?;
+  let mut hasher = Sha256::new();
+  std::io::copy(&mut file, &mut Hashing(&mut hasher)).map_err(failed)?;
+  let actual: String = hasher
+    .finalize()
+    .iter()
+    .map(|byte| format!("{byte:02x}"))
+    .collect();
+
+  if actual != KERNEL_ARCHIVE_SHA256 {
+    return Err(EngineError::failed(
+      "verify the kernel archive",
+      format!("{KERNEL_ARCHIVE_URL} has SHA256 {actual}, expected {KERNEL_ARCHIVE_SHA256}"),
+    ));
+  }
+
+  Ok(())
 }
 
 fn run(command: &mut Command) -> Result<(), EngineError> {

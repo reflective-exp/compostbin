@@ -20,7 +20,7 @@ compostbin-engine = { path = "crates/compostbin-engine" }
 clap = { version = "4", features = ["derive"] }
 compostbin-containerization = { path = "crates/compostbin-containerization" }
 compostbin-core = { path = "crates/compostbin-core" }
-containerization-framework = "0.18"
+containerization-framework = "0.19"
 getrandom = "0.4"
 glob = "0.3"
 libc = "0.2"

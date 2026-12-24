@@ -197,7 +197,7 @@ impl Key {
   }
 }
 
-struct Hashing<'a>(&'a mut Sha256);
+pub(crate) struct Hashing<'a>(pub(crate) &'a mut Sha256);
 
 impl Write for Hashing<'_> {
   fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {

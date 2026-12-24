@@ -7,6 +7,10 @@
   empty, writable files and directories instead; these are discarded when the
   container exits. This config may be set in project manifests, local manifests,
   or global config.
+- Update containerization-framework to 0.19.0, which uses Containerization
+  0.61.0 and its `vminit:0.61.0` init image.
+- Verify downloaded kernel archives against the SHA256 digest pinned by
+  Containerization, prior to unpacking.
 
 ## v0.34.0
 
