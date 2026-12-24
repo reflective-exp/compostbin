@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.35.0
+
 - Add `[workspace] exclude`, a list of patterns for files and directories that
   should not be mounted in the guest, such as `**/node_modules`. The guest sees
   empty, writable files and directories instead; these are discarded when the
