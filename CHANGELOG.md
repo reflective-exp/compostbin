@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Send an OSC 9 desktop notification when a `build` of 30 seconds or more
+  finishes or fails.
+
 ## v0.36.0
 
 - Emit OSC 9;4 progress sequences during `build`, for downloads and build steps.

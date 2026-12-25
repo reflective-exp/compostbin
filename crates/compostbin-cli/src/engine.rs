@@ -3,6 +3,10 @@ use compostbin_core::image;
 use compostbin_core::session::Session;
 use std::error::Error;
 use std::fmt;
+use std::io::IsTerminal;
+use std::time::{Duration, Instant};
+
+const NOTIFY_AFTER: Duration = Duration::from_secs(30);
 
 pub fn build_base_image(session: &Session, cache: bool) -> Result<i32, Box<dyn Error>> {
   let store = image::store(session.resolver());
@@ -13,9 +17,25 @@ pub fn build_base_image(session: &Session, cache: bool) -> Result<i32, Box<dyn E
     println!("then {}", session.image());
   }
 
-  image::build(session, &FrameworkBuilder::new(Store::at(store)), cache)?;
+  let started = Instant::now();
+  let built = image::build(session, &FrameworkBuilder::new(Store::at(store)), cache);
+
+  if std::io::stderr().is_terminal()
+    && let Some(notification) = notification(built.is_ok(), started.elapsed())
+  {
+    eprint!("{notification}");
+  }
+
+  built?;
 
   Ok(0)
+}
+
+/// An OSC 9 desktop notification, or `None` for a build shorter than [`NOTIFY_AFTER`].
+fn notification(succeeded: bool, elapsed: Duration) -> Option<String> {
+  let outcome = if succeeded { "finished" } else { "failed" };
+
+  (elapsed >= NOTIFY_AFTER).then(|| format!("\x1b]9;compostbin build {outcome}\x1b\\"))
 }
 
 pub fn clean(session: &Session, all: bool) -> Result<i32, Box<dyn Error>> {
@@ -68,4 +88,22 @@ pub fn select(session: &Session) -> Result<(Store, FrameworkMachine), Unready> {
     .reporting(|error| eprintln!("compostbin: a session client went away: {error}"));
 
   Ok((store, machine))
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn notifies_only_after_a_long_build() {
+    assert_eq!(notification(true, NOTIFY_AFTER - Duration::from_millis(1)), None);
+    assert_eq!(
+      notification(true, NOTIFY_AFTER).as_deref(),
+      Some("\x1b]9;compostbin build finished\x1b\\")
+    );
+    assert_eq!(
+      notification(false, NOTIFY_AFTER).as_deref(),
+      Some("\x1b]9;compostbin build failed\x1b\\")
+    );
+  }
 }
