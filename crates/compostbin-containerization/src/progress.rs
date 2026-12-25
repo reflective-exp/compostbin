@@ -1,6 +1,7 @@
 //! Not used for unpacking: given a progress handler, `EXT4Unpacker`
 //! decompresses every layer an extra time.
 
+use super::indicator::Indicator;
 use super::stdio::is_tty;
 use containerization_framework::containerization_extras::{ProgressEvent, ProgressHandler};
 use std::sync::{Arc, Mutex};
@@ -31,15 +32,26 @@ impl Tally {
     }
   }
 
+  /// Of the bytes, or of the items when no size is known. `None` before any total.
+  fn percent(&self) -> Option<i64> {
+    let (done, total) = if self.total_size > 0 {
+      (self.size, self.total_size)
+    } else {
+      (self.items, self.total_items)
+    };
+
+    (total > 0).then(|| (done.saturating_mul(100) / total).min(100))
+  }
+
   /// `None` before any total.
   fn line(&self) -> Option<String> {
+    let percent = self.percent()?;
     let items = (self.total_items > 0).then(|| format!("{} of {} blobs", self.items, self.total_items));
 
     if self.total_size <= 0 {
       return items;
     }
 
-    let percent = (self.size.saturating_mul(100) / self.total_size).min(100);
     let size = format!("{percent}% ({} of {})", bytes(self.size), bytes(self.total_size));
 
     Some(match items {
@@ -70,6 +82,7 @@ fn bytes(size: i64) -> String {
 struct Drawn {
   tally: Tally,
   at: Option<Instant>,
+  indicator: Option<Indicator>,
 }
 
 pub struct Meter {
@@ -82,6 +95,7 @@ impl Meter {
       Arc::new(Mutex::new(Drawn {
         tally: Tally::default(),
         at: None,
+        indicator: Indicator::new(),
       }))
     });
 
@@ -104,16 +118,24 @@ impl Meter {
         eprint!("{CLEAR_LINE}{line}");
         drawn.at = Some(Instant::now());
       }
+
+      if let (Some(indicator), Some(percent)) = (&drawn.indicator, drawn.tally.percent()) {
+        indicator.set(percent);
+      }
     }))
   }
 }
 
 impl Drop for Meter {
   fn drop(&mut self) {
-    if let Some(drawn) = &self.drawn
-      && super::lock(drawn).at.is_some()
-    {
-      eprint!("{CLEAR_LINE}");
+    if let Some(drawn) = &self.drawn {
+      let mut drawn = super::lock(drawn);
+      // Taken because a handler may outlive the meter.
+      drawn.indicator.take();
+
+      if drawn.at.is_some() {
+        eprint!("{CLEAR_LINE}");
+      }
     }
   }
 }
@@ -151,6 +173,7 @@ mod tests {
     let tally = tally(&[ProgressEvent::AddTotalItems(4), ProgressEvent::AddItems(1)]);
 
     assert_eq!(tally.line().as_deref(), Some("1 of 4 blobs"));
+    assert_eq!(tally.percent(), Some(25));
   }
 
   #[test]

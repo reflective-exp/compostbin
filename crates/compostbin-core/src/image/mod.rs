@@ -57,12 +57,12 @@ const GUEST_SCRIPTS: [(&str, &str); 3] = [
 pub fn build(session: &Session, builder: &impl Builder, cache: bool) -> Result<(), ImageError> {
   builder.provision()?;
 
-  for mut plan in plans(session)? {
+  let mut plans = plans(session)?;
+  for plan in &mut plans {
     plan.cache = cache;
-    builder.build(&plan)?;
   }
 
-  Ok(())
+  Ok(builder.build(&plans)?)
 }
 
 /// In build order. Writes the build context first, since the plans' cache keys hash it.

@@ -244,7 +244,7 @@ impl Machine for RecordingEngine {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum BuildCall {
-  Build(Box<BuildPlan>),
+  Build(Vec<BuildPlan>),
   Provision,
 }
 
@@ -267,17 +267,17 @@ impl RecordingBuilder {
       .calls
       .all()
       .into_iter()
-      .filter_map(|call| match call {
-        BuildCall::Build(plan) => Some(*plan),
-        BuildCall::Provision => None,
+      .flat_map(|call| match call {
+        BuildCall::Build(plans) => plans,
+        BuildCall::Provision => Vec::new(),
       })
       .collect()
   }
 }
 
 impl Builder for RecordingBuilder {
-  fn build(&self, plan: &BuildPlan) -> Result<(), EngineError> {
-    self.calls.record(BuildCall::Build(Box::new(plan.clone())));
+  fn build(&self, plans: &[BuildPlan]) -> Result<(), EngineError> {
+    self.calls.record(BuildCall::Build(plans.to_vec()));
     Ok(())
   }
 
@@ -321,8 +321,9 @@ mod tests {
       },
     );
 
-    builder.build(&plan).expect("recording should succeed");
+    let plans = [plan];
+    builder.build(&plans).expect("recording should succeed");
 
-    assert_eq!(builder.plans(), [plan]);
+    assert_eq!(builder.plans(), plans);
   }
 }

@@ -1,6 +1,7 @@
 //! The built image is always one layer; the cache is rootfs block snapshots, not layers.
 
 use super::cache::Keys;
+use super::indicator::Phases;
 use super::oci::{self, Built, ImageConfig};
 use super::progress::Meter;
 use super::provision::initfs_mount;
@@ -31,7 +32,12 @@ const SHELL: [&str; 4] = ["/bin/bash", "-euo", "pipefail", "-c"];
 /// Must outlive every step; the base's own `Cmd` could exit and stop the container.
 const KEEPALIVE: [&str; 3] = ["/bin/sh", "-c", "while :; do sleep 86400; done"];
 
-pub fn build(store: &Store, plan: &BuildPlan, keys: Keys, name: &str) -> Result<(), EngineError> {
+/// Besides the steps: preparing the rootfs, exporting the layer and storing the image.
+pub fn phase_count(plan: &BuildPlan) -> usize {
+  plan.steps.len() + 3
+}
+
+pub fn build(store: &Store, plan: &BuildPlan, keys: Keys, name: &str, phases: &mut Phases) -> Result<(), EngineError> {
   let (content, images) = store.content()?;
   let platform = Platform::current()?;
   let failed = |error: std::io::Error| EngineError::failed(format!("build {}", plan.tag), error);
@@ -39,7 +45,7 @@ pub fn build(store: &Store, plan: &BuildPlan, keys: Keys, name: &str) -> Result<
   let building = sweep::building(store).map_err(failed)?;
 
   // Pulled first because its digest salts every cache key.
-  let base = pulled(&images, &plan.base)?;
+  let base = pulled(&images, &plan.base, phases)?;
   let base_config = oci::image_config(&base, &platform)?;
   let environment = oci::merge(oci::strings(&base_config, "Env"), &plan.environment);
 
@@ -60,6 +66,7 @@ pub fn build(store: &Store, plan: &BuildPlan, keys: Keys, name: &str) -> Result<
     images
       .create(&image::Description::new(&plan.tag, descriptor))
       .block_on()?;
+    phases.complete(phase_count(plan));
     drop(building);
     reclaim(store, &images);
     snapshots.evict();
@@ -78,6 +85,7 @@ pub fn build(store: &Store, plan: &BuildPlan, keys: Keys, name: &str) -> Result<
   let _owner = sweep::claim(&directory).map_err(failed)?;
 
   let start = prepare(&rootfs, plan, &keys, &snapshots, &base, &platform)?;
+  phases.complete(1 + start);
 
   if start < plan.steps.len() {
     let builder = Builder {
@@ -90,15 +98,16 @@ pub fn build(store: &Store, plan: &BuildPlan, keys: Keys, name: &str) -> Result<
       environment: &environment,
     };
 
-    builder.run(start, &keys, &snapshots)?;
+    builder.run(start, &keys, &snapshots, phases)?;
   }
 
-  let descriptor = ingest(&content, &rootfs, plan, base_config, environment, platform)?;
+  let descriptor = ingest(&content, &rootfs, plan, base_config, environment, platform, phases)?;
 
   images
     .create(&image::Description::new(&plan.tag, descriptor.clone()))
     .block_on()?;
   snapshots.save_image(&descriptor, &keys.image);
+  phases.complete(1);
 
   // Not `ContainerManager::delete`: a fully cached build has no manager.
   let _ = std::fs::remove_dir_all(&directory);
@@ -153,7 +162,7 @@ fn prepare(
 }
 
 /// Not `get(_, true)`, which pulls without reporting progress.
-fn pulled(images: &ImageStore, reference: &str) -> Result<Image, EngineError> {
+fn pulled(images: &ImageStore, reference: &str, phases: &Phases) -> Result<Image, EngineError> {
   match images.get(reference, false).block_on() {
     Err(error) if error.is_code(Code::NotFound) => {
       note(&format!("pulling {reference}"));
@@ -163,7 +172,12 @@ fn pulled(images: &ImageStore, reference: &str) -> Result<Image, EngineError> {
         ..Default::default()
       };
 
-      Ok(images.pull(reference, options).block_on()?)
+      let image = images.pull(reference, options).block_on()?;
+      drop(meter);
+      // The meter cleared the terminal's progress.
+      phases.show();
+
+      Ok(image)
     }
     image => Ok(image?),
   }
@@ -180,7 +194,7 @@ struct Builder<'a> {
 }
 
 impl Builder<'_> {
-  fn run(&self, start: usize, keys: &Salted, snapshots: &Snapshots) -> Result<(), EngineError> {
+  fn run(&self, start: usize, keys: &Salted, snapshots: &Snapshots, phases: &mut Phases) -> Result<(), EngineError> {
     let kernel = Kernel::new(self.store.kernel(), SystemPlatform::LINUX_ARM);
     let mut manager = ContainerManager::new(&kernel, &initfs_mount(self.store), self.images, Default::default())?;
     let options = CreateWithRootfsOptions {
@@ -203,7 +217,9 @@ impl Builder<'_> {
 
     let ran = (start..self.plan.steps.len()).try_for_each(|index| {
       self.step(&container, index)?;
-      snapshot(&container, self.rootfs, snapshots, &keys.steps[index])
+      snapshot(&container, self.rootfs, snapshots, &keys.steps[index])?;
+      phases.complete(1);
+      Ok(())
     });
 
     if ran.is_err() {
@@ -321,11 +337,13 @@ fn ingest(
   base: ImageConfig,
   environment: Vec<String>,
   platform: Platform,
+  phases: &mut Phases,
 ) -> Result<Descriptor, EngineError> {
   let layer = rootfs.with_file_name("layer.tar");
   let _ = std::fs::remove_file(&layer);
 
   EXT4Reader::new(rootfs)?.export(&layer)?;
+  phases.complete(1);
 
   let stored = oci::ingest(
     content,

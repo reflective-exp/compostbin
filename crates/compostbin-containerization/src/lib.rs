@@ -4,6 +4,7 @@ mod build;
 mod cache;
 mod control;
 mod files;
+mod indicator;
 mod nat;
 mod oci;
 mod progress;
@@ -30,6 +31,7 @@ use containerization_framework::containerization::vm::{Kernel, SystemPlatform, V
 use containerization_framework::containerization_error::Code;
 use containerization_framework::containerization_oci::image::{ImageConfig, Platform};
 use containerization_framework::task::BlockOn;
+use indicator::Phases;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::error::Error;
@@ -499,11 +501,15 @@ impl FrameworkBuilder {
 }
 
 impl Builder for FrameworkBuilder {
-  fn build(&self, plan: &BuildPlan) -> Result<(), EngineError> {
-    let keys = cache::keys(plan)?;
-    let name = spec::builder_name().map_err(|error| EngineError::failed(format!("build {}", plan.tag), error))?;
+  fn build(&self, plans: &[BuildPlan]) -> Result<(), EngineError> {
+    let mut phases = Phases::new(plans.iter().map(build::phase_count).sum());
 
-    build::build(&self.store, plan, keys, &name)
+    plans.iter().try_for_each(|plan| {
+      let keys = cache::keys(plan)?;
+      let name = spec::builder_name().map_err(|error| EngineError::failed(format!("build {}", plan.tag), error))?;
+
+      build::build(&self.store, plan, keys, &name, &mut phases)
+    })
   }
 
   fn provision(&self) -> Result<(), EngineError> {

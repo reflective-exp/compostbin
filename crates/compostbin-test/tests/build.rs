@@ -16,6 +16,27 @@ fn built_base_is_not_rebuilt() {
 }
 
 #[test]
+fn reports_each_completed_phase_to_the_terminal() {
+  let project = Project::new("cbt-build-progress");
+  project.manifest("[image]\nrun = [\"echo one\", \"echo two\"]\n");
+
+  let (shown, status) = project.on_a_terminal(&["build"]).finish();
+
+  assert!(status.success(), "build failed: {shown}");
+  let reported: Vec<&str> = shown
+    .split("\x1b]9;4;")
+    .skip(1)
+    .filter_map(|rest| rest.split_once("\x1b\\"))
+    .map(|(progress, _)| progress)
+    .collect();
+  assert_eq!(
+    reported,
+    ["3", "1;0", "1;58", "1;66", "1;75", "1;83", "1;91", "1;100", "0"],
+    "one bar: the built base, then the project's rootfs, two steps, layer and image: {shown:?}"
+  );
+}
+
+#[test]
 fn names_the_store_it_provisions() {
   let project = Project::new("cbt-build-store");
 

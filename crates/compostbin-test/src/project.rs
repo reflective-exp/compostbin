@@ -224,6 +224,8 @@ source = "{}"
       .env("HOME", self.home())
       // Not inherited, so a developer's key doesn't change doctor results.
       .env_remove("ANTHROPIC_API_KEY")
+      // Not inherited, so a developer's terminal doesn't change what is drawn.
+      .env_remove("TERM_PROGRAM")
       .stdin(Stdio::piped())
       .stdout(Stdio::piped())
       .stderr(Stdio::piped());

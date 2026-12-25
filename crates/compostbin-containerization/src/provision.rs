@@ -1,8 +1,9 @@
 //! The kernel is not published as an OCI image, so it comes from Kata
-//! Containers' static release via `curl` and `tar`.
+//! Containers' static release, unpacked with `tar`.
 
 use super::cache::Hashing;
 use super::files::{partial, settle};
+use super::indicator::Indicator;
 use super::note;
 use super::progress::Meter;
 use super::store::{Store, initfs_version, is_older};
@@ -13,11 +14,16 @@ use containerization_framework::containerization::image::Image;
 use containerization_framework::containerization::image::image_store::GetInitImageOptions;
 use containerization_framework::containerization::vm::SystemPlatform;
 use containerization_framework::containerization_error::Code;
+use containerization_framework::containerization_extras::{ProgressEvent, ProgressHandler};
 use containerization_framework::task::BlockOn;
 use containerization_framework::versions::{INIT_IMAGE, KERNEL_ARCHIVE_SHA256, KERNEL_ARCHIVE_URL, KERNEL_IN_ARCHIVE};
 use sha2::{Digest, Sha256};
+use std::fs::File;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use ureq::tls::{RootCerts, TlsConfig};
+use ureq::{Agent, Body};
 
 pub fn provision(store: &Store) -> Result<(), EngineError> {
   std::fs::create_dir_all(store.root()).map_err(|error| EngineError::failed("create the image store", error))?;
@@ -110,12 +116,9 @@ fn fetch_kernel(scratch: &Path) -> Result<PathBuf, EngineError> {
   let archive = scratch.join("kernel.tar.xz");
 
   note(&format!("downloading a kernel from {KERNEL_ARCHIVE_URL}"));
-  run(
-    Command::new("curl")
-      .args(["--fail", "--silent", "--show-error", "--location", "--output"])
-      .arg(&archive)
-      .arg(KERNEL_ARCHIVE_URL),
-  )?;
+  download(KERNEL_ARCHIVE_URL, &archive)?;
+
+  let _indicator = Indicator::new();
   verify(&archive)?;
 
   let link = Path::new(KERNEL_IN_ARCHIVE);
@@ -143,6 +146,53 @@ fn fetch_kernel(scratch: &Path) -> Result<PathBuf, EngineError> {
         format!("{KERNEL_ARCHIVE_URL} holds no {KERNEL_IN_ARCHIVE}"),
       )
     })
+}
+
+fn download(url: &str, destination: &Path) -> Result<(), EngineError> {
+  let failed = |error: ureq::Error| EngineError::failed(format!("download {url}"), error);
+  // The system's trust store, which may hold a private CA.
+  let tls = TlsConfig::builder()
+    .root_certs(RootCerts::PlatformVerifier)
+    .build();
+  let agent = Agent::config_builder().tls_config(tls).build().new_agent();
+  let meter = Meter::new();
+  let body = agent.get(url).call().map_err(failed)?.into_body();
+
+  receive(body, destination, &meter).map_err(|error| failed(error.into()))
+}
+
+fn receive(body: Body, destination: &Path, meter: &Meter) -> std::io::Result<()> {
+  let mut file = File::create(destination)?;
+  let length = body.content_length();
+  let mut body = body.into_reader();
+
+  let Some(progress) = meter.handler() else {
+    return std::io::copy(&mut body, &mut file).map(drop);
+  };
+
+  if let Some(length) = length {
+    progress(&[ProgressEvent::AddTotalSize(length as i64)]);
+  }
+
+  std::io::copy(&mut body, &mut Counting { file, progress }).map(drop)
+}
+
+struct Counting {
+  file: File,
+  progress: ProgressHandler,
+}
+
+impl Write for Counting {
+  fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+    let written = self.file.write(bytes)?;
+    (self.progress)(&[ProgressEvent::AddSize(written as i64)]);
+
+    Ok(written)
+  }
+
+  fn flush(&mut self) -> std::io::Result<()> {
+    self.file.flush()
+  }
 }
 
 fn verify(archive: &Path) -> Result<(), EngineError> {
@@ -212,6 +262,8 @@ fn initfs(store: &Store) -> Result<(), EngineError> {
     )
     .block_on()?;
   drop(meter);
+
+  let _indicator = Indicator::new();
   // Unpacked aside so concurrent first builds never share a partial file.
   let scratch = partial(directory).map_err(failed)?;
   let moved = image
@@ -227,6 +279,59 @@ fn initfs(store: &Store) -> Result<(), EngineError> {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use std::io::{BufRead, BufReader};
+  use std::net::TcpListener;
+
+  /// Answers one request with each response in turn, and returns its URL.
+  fn serve(responses: Vec<Vec<u8>>) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a listener");
+    let address = listener.local_addr().expect("its address");
+
+    std::thread::spawn(move || {
+      for response in responses {
+        let (mut stream, _) = listener.accept().expect("a connection");
+        let request = BufReader::new(stream.try_clone().expect("duplicate the connection"));
+        request
+          .lines()
+          .map_while(Result::ok)
+          .take_while(|line| !line.is_empty())
+          .for_each(drop);
+        stream.write_all(&response).expect("respond");
+      }
+    });
+
+    format!("http://{address}/")
+  }
+
+  fn response(head: &str, body: &[u8]) -> Vec<u8> {
+    [format!("HTTP/1.1 {head}\r\nConnection: close\r\n\r\n").as_bytes(), body].concat()
+  }
+
+  #[test]
+  fn downloads_a_file_through_a_redirect() {
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let destination = directory.path().join("destination");
+    let contents = vec![7; 200_000];
+    let url = serve(vec![
+      response("302 Found\r\nLocation: /elsewhere\r\nContent-Length: 0", b""),
+      response("200 OK\r\nContent-Length: 200000", &contents),
+    ]);
+
+    download(&url, &destination).expect("a download");
+
+    assert_eq!(std::fs::read(&destination).expect("read the download"), contents);
+  }
+
+  #[test]
+  fn refuses_an_error_response_or_a_short_body() {
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let destination = directory.path().join("destination");
+    let missing = serve(vec![response("404 Not Found\r\nContent-Length: 4", b"gone")]);
+    let short = serve(vec![response("200 OK\r\nContent-Length: 10", b"half")]);
+
+    download(&missing, &destination).expect_err("a missing file");
+    download(&short, &destination).expect_err("a body cut short");
+  }
 
   #[test]
   fn retires_only_older_tags_of_the_init_image() {

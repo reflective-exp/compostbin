@@ -31,3 +31,4 @@ shellexpand = { version = "3", default-features = false, features = ["base-0"] }
 tempfile = "3"
 toml = "1"
 unicode-normalization = "0.1"
+ureq = { version = "3.6", default-features = false, features = ["platform-verifier", "rustls"] }

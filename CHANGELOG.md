@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Emit OSC 9;4 progress sequences during `build`, for downloads and build steps.
+- Show download progress for the kernel.
+- Download the kernel with `ureq` instead of `curl`.
+
 ## v0.35.0
 
 - Add `[workspace] exclude`, a list of patterns for files and directories that
