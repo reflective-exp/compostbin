@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.36.0
+
 - Emit OSC 9;4 progress sequences during `build`, for downloads and build steps.
 - Show download progress for the kernel.
 - Download the kernel with `ureq` instead of `curl`.

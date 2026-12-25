@@ -185,7 +185,7 @@ checksum = "8f7f11958434c85b6efac08f8299dc08bd263184ce080232e2168940cda4368e"
 
 [[package]]
 name = "compostbin-cli"
-version = "0.35.0"
+version = "0.36.0"
 dependencies = [
  "clap",
  "compostbin-containerization",
@@ -195,7 +195,7 @@ dependencies = [
 
 [[package]]
 name = "compostbin-containerization"
-version = "0.35.0"
+version = "0.36.0"
 dependencies = [
  "compostbin-engine",
  "containerization-framework",
@@ -209,7 +209,7 @@ dependencies = [
 
 [[package]]
 name = "compostbin-core"
-version = "0.35.0"
+version = "0.36.0"
 dependencies = [
  "compostbin-engine",
  "glob",
@@ -225,14 +225,14 @@ dependencies = [
 
 [[package]]
 name = "compostbin-engine"
-version = "0.35.0"
+version = "0.36.0"
 dependencies = [
  "containerization-framework",
 ]
 
 [[package]]
 name = "compostbin-test"
-version = "0.35.0"
+version = "0.36.0"
 dependencies = [
  "compostbin-containerization",
  "compostbin-core",
